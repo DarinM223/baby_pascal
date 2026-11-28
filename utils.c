@@ -5,6 +5,11 @@ void printInteger(int num)
     printf("%d", num);
 }
 
+void printSingle(float num)
+{
+    printf("%f", num);
+}
+
 void printDouble(double num)
 {
     printf("%f", num);

@@ -102,7 +102,13 @@ let write_global out { Ast.id; typ; value } =
     Format.fprintf out ".bss\n.lcomm %s, %d\n" id (Ast.sizeof typ)
   (* write in .data *)
   | Ast.Initialized (ConstDouble f) ->
-    Format.fprintf out ".data\n%s: .double %f\n" id f
+    let typ_str =
+      match typ with
+      | TDouble -> ".double"
+      | TSingle -> ".float"
+      | _ -> failwith "write_global: invalid type for constant double"
+    in
+    Format.fprintf out ".data\n%s: %s %f\n" id typ_str f
   | Ast.Initialized (ConstInt i) ->
     Format.fprintf out ".data\n%s: .quad %d\n" id i
   | Ast.Initialized (ConstString s) ->

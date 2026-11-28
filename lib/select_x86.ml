@@ -514,13 +514,11 @@ module Select = struct
           | Memory ->
             (* copy entire struct into the saved param slot *)
             let return_struct_slot = Option.get state.struct_return_arg_slot in
-            let op_size = Ast.sizeof op_typ in
-            let mk_tmp () = state.fresh_vreg Int 8 in
             let rax =
               Target.(Reg (constrained Regs.rax (fresh_vreg Int op_width)))
             in
-            copy_value ~size:op_size ~dest:return_struct_slot ~src:op_reg
-              ~mk_tmp
+            copy_value ~size:(Ast.sizeof op_typ) ~dest:return_struct_slot
+              ~src:op_reg ~mk_tmp:(fun () -> state.fresh_vreg Int 8)
             @@ Target.pcopy ~dests:[ rax ] ~srcs:[ Reg return_struct_slot ]
             @> Cfg.Last (Cfg.Return (Target.return ~uses:[ rax ]))
           end
@@ -550,9 +548,9 @@ module Select = struct
       let dest_width = width_of_operand dest in
       let dest = assign_vreg dest_class dest in
       let* f = translate_operand f in
-      let f_typ, f =
+      let f_typ, f_width, f =
         match f with
-        | Label (typ, l, []) -> (typ, l)
+        | Label (typ, width, l, []) -> (typ, width, l)
         | _ -> failwith "call: expected function to be label"
       in
       let rec build_args ~int_dests ~int_args ~float_dests ~float_args
@@ -721,7 +719,7 @@ module Select = struct
       let rax = find_reg Regs.rax in
       let xmm0 = find_reg Regs.xmm0 in
       let call =
-        instr "call" ~defs:[] ~uses:[ Label (f_typ, f, []) ]
+        instr "call" ~defs:[] ~uses:[ Label (f_typ, f_width, f, []) ]
         |> Target.modify_uses (fun ~uses ~num_hidden ->
             ( int_dests @ float_dests @ uses,
               num_hidden + List.length int_dests + List.length float_dests ))

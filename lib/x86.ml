@@ -115,7 +115,7 @@ module Target = struct
                 stack pointer) instead of the current stack pointer *)
         offset : int;
       }
-    | Label of reg_class * label * operand list
+    | Label of reg_class * int * label * operand list
   [@@deriving eq]
   let rec pp_operand' pp_reg fmt = function
     | Imm i -> Format.fprintf fmt "$%d" i
@@ -133,8 +133,8 @@ module Target = struct
         (Format.pp_print_option pp_reg)
         base pp_reg index scale
     | StackSlot { offset; _ } -> Format.fprintf fmt "%d(%%rsp)" offset
-    | Label (_, l, []) -> Format.fprintf fmt "%s" (snd l)
-    | Label (_, l, args) ->
+    | Label (_, _, l, []) -> Format.fprintf fmt "%s" (snd l)
+    | Label (_, _, l, args) ->
       Format.fprintf fmt "%s(%a)" (snd l)
         (Format.pp_print_list ~pp_sep:Utils.pp_sep (pp_operand' pp_reg))
         args
@@ -150,13 +150,17 @@ module Target = struct
   let label typ label args =
     let clz =
       match typ with
-      | Ast.TDouble -> Float
+      | Ast.TDouble | TSingle -> Float
       | _ -> Int
     in
-    Label (clz, label, args)
+    let width = width_of_typ typ in
+    Label (clz, width, label, args)
   let destruct_label = function
-    | Label (Float, l, args) -> Some (Ast.TDouble, l, args)
-    | Label (Int, l, args) -> Some (Ast.TInteger64, l, args)
+    | Label (Float, 8, l, args) -> Some (Ast.TDouble, l, args)
+    | Label (Float, 4, l, args) -> Some (Ast.TSingle, l, args)
+    | Label (Int, 8, l, args) -> Some (Ast.TInteger64, l, args)
+    | Label (Int, 4, l, args) -> Some (Ast.TInteger32, l, args)
+    | Label (Int, 2, l, args) -> Some (Ast.TInteger16, l, args)
     | _ -> None
   let rec fold_reg_operand (f : 'a -> reg -> 'a * reg) (acc : 'a) = function
     | Reg r ->
@@ -170,17 +174,17 @@ module Target = struct
       in
       let acc, index = f acc index in
       (acc, MemAddr { addr with base; index })
-    | Label (clz, l, ops) ->
+    | Label (clz, w, l, ops) ->
       let acc, ops = List.fold_left_map (fold_reg_operand f) acc ops in
-      (acc, Label (clz, l, ops))
+      (acc, Label (clz, w, l, ops))
     | (Imm _ | StackSlot _) as op -> (acc, op)
   let rec subst_reg_operand subst_reg = function
     | Reg r -> Reg (subst_reg r)
     | MemAddr ({ base : reg option; index : reg; _ } as addr) ->
       MemAddr
         { addr with base = Option.map subst_reg base; index = subst_reg index }
-    | Label (clz, l, ops) ->
-      Label (clz, l, List.map (subst_reg_operand subst_reg) ops)
+    | Label (clz, w, l, ops) ->
+      Label (clz, w, l, List.map (subst_reg_operand subst_reg) ops)
     | (Imm _ | StackSlot _) as op -> op
   let to_colored =
     let to_colored_reg = function
@@ -344,7 +348,7 @@ module Target = struct
       hidden_uses = 0;
       clobber_regs = RegSet.empty;
     }
-  let goto l ops = instr "jmp" ~defs:[] ~uses:[ Label (Int, l, ops) ]
+  let goto l ops = instr "jmp" ~defs:[] ~uses:[ Label (Int, 8, l, ops) ]
   let int_cond_mapping =
     Graph.Cond.
       [
@@ -370,7 +374,7 @@ module Target = struct
     let mapping = if is_float then float_cond_mapping else int_cond_mapping in
     let jmp = snd @@ List.find (fun (c, _) -> cond = c) mapping in
     instr jmp
-      ~uses:(Label (clz, l1, l1args) :: Label (clz, l2, l2args) :: args)
+      ~uses:(Label (clz, 8, l1, l1args) :: Label (clz, 8, l2, l2args) :: args)
       ~defs:[]
   let return ~uses = instr "ret" ~uses ~defs:[]
   let int_width instr = function
@@ -388,10 +392,28 @@ module Target = struct
       @@ Format.asprintf "unsupported floating-point move width: %d" width
 
   let mov ~dest ~src =
-    let reg_class_of op = Option.map Reg.reg_class (destruct_reg op) in
+    let reg_class_of op =
+      match destruct_reg op with
+      | Some reg -> Some (Reg.reg_class reg)
+      | None ->
+        begin match destruct_label op with
+        | Some ((Ast.TSingle | TDouble), _, _) -> Some Float
+        | Some _ -> Some Int
+        | _ -> None
+        end
+    in
+    let get_width op =
+      match destruct_reg op with
+      | Some reg -> Some (Reg.width reg)
+      | None ->
+        begin match destruct_label op with
+        | Some (typ, _, _) -> Some (width_of_typ typ)
+        | None -> None
+        end
+    in
     let width =
-      match (destruct_reg dest, destruct_reg src) with
-      | Some reg, _ | None, Some reg -> Reg.width reg
+      match (get_width dest, get_width src) with
+      | Some width, _ | None, Some width -> width
       | None, None -> 8
     in
     let instr_name =
@@ -580,7 +602,7 @@ module Writer = struct
           (Target.StackSlot
              { relative_to_base = false; offset = offset + stack_offset })
       end
-    | Label (_, l, _) -> Format.fprintf fmt "%s" (snd l)
+    | Label (_, _, l, _) -> Format.fprintf fmt "%s" (snd l)
     | op -> Target.pp_operand' pp_reg fmt op
   let pp_instr state fmt i =
     let pp_operands =

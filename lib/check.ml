@@ -74,31 +74,7 @@ let rec widen_expression widened_typ (exp : Typed.expr) =
          Typed.pp_expr exp
   | _, Deref e ->
     (widened_typ, Deref (widen_expression (TPointer widened_typ) e))
-  | _, ArrayIndex (arr, idx) ->
-    let array_typ =
-      match fst arr with
-      | TArray (_, min_bound, max_bound) ->
-        TArray (widened_typ, min_bound, max_bound)
-      | typ ->
-        failwith
-        @@ Format.asprintf "widen_expression: invalid array typ: %a" pp_typ typ
-    in
-    (widened_typ, ArrayIndex (widen_expression array_typ arr, idx))
-  | _, RecordField (record, field) ->
-    let record_typ =
-      match fst record with
-      | TRecord fields ->
-        TRecord
-          (List.map
-             (fun (field', typ) ->
-               (field', if field = field' then widened_typ else typ))
-             fields)
-      | typ ->
-        failwith
-        @@ Format.asprintf "widen_expression: invalid record typ: %a" pp_typ typ
-    in
-    (widened_typ, RecordField (widen_expression record_typ record, field))
-  | _, Call (_, _) -> (widened_typ, snd exp)
+  | _, ArrayIndex _ | _, RecordField _ | _, Call (_, _) -> (widened_typ, snd exp)
 
 let typ_of_integer i =
   if i <= 32767 && i >= -32768 then TInteger16
@@ -185,25 +161,39 @@ let rec check_expr ?(inside_selector = false) venv fenv = function
           (Format.asprintf
              "Left expression is different, expected %a or %a got %a" pp_typ
              TInteger64 pp_typ TDouble pp_typ l_typ);
-      if
-        Option.is_some (widen_integer_types (l_typ, r_typ))
-        || Option.is_some (widen_float_types (l_typ, r_typ))
-        || r_typ = l_typ
-      then (TBoolean, Bop (bop, l_expr, r_expr))
-      else
+      begin match
+        (widen_integer_types (l_typ, r_typ), widen_float_types (l_typ, r_typ))
+      with
+      | Some typ', _ | _, Some typ' ->
+        ( TBoolean,
+          Bop (bop, widen_expression typ' l_expr, widen_expression typ' r_expr)
+        )
+      | _ when r_typ = l_typ -> (TBoolean, Bop (bop, l_expr, r_expr))
+      | _ ->
         failwith
           (Format.asprintf "Right expression is different, expected %a got %a"
              pp_typ l_typ pp_typ r_typ)
+      end
     end
   | Call (f, xs) ->
     let xs = List.map (check_expr venv fenv) xs in
     begin match M.find f fenv with
-    | xs', Some ret when args_equal (List.map fst xs) xs' -> (ret, Call (f, xs))
+    | xs', Some ret when args_equal (List.map fst xs) xs' ->
+      ( ret,
+        Call
+          ( f,
+            List.map (fun (t, x) -> widen_expression t x) (List.combine xs' xs)
+          ) )
     | _ -> failwith "Different args"
     | exception Not_found ->
       begin match M.find f venv with
       | TFunction (xs', Some ret) when args_equal (List.map fst xs) xs' ->
-        (ret, Call (f, xs))
+        ( ret,
+          Call
+            ( f,
+              List.map
+                (fun (t, x) -> widen_expression t x)
+                (List.combine xs' xs) ) )
       | typ -> failwith @@ Format.asprintf "Different type %a" pp_typ typ
       | exception Not_found ->
         failwith @@ Format.asprintf "Couldn't find function %s" f
@@ -231,13 +221,15 @@ let rec check_expr ?(inside_selector = false) venv fenv = function
     end
   | RecordField (expr, field) ->
     let expr = check_expr ~inside_selector:true venv fenv expr in
-    let result =
-      if inside_selector then Typed.RecordField (expr, field)
-      else Typed.Deref (fst expr, RecordField (expr, field))
-    in
     begin match expr with
     | TRecord fields, _ ->
-      if List.mem_assoc field fields then (List.assoc field fields, result)
+      if List.mem_assoc field fields then
+        let typ = List.assoc field fields in
+        let result =
+          if inside_selector then Typed.RecordField (expr, field)
+          else Typed.Deref (TPointer typ, RecordField (expr, field))
+        in
+        (typ, result)
       else
         failwith
         @@ Format.asprintf "Field %s not in %a" field Ast.pp_typ (fst expr)
@@ -329,7 +321,12 @@ let rec check_stmt venv fenv = function
       begin match M.find f venv with
       | TFunction (xs', (Some TVoid | None))
         when args_equal (List.map fst xs) xs' ->
-        (venv, Call (f, xs))
+        ( venv,
+          Call
+            ( f,
+              List.map
+                (fun (t, x) -> widen_expression t x)
+                (List.combine xs' xs) ) )
       | typ -> failwith @@ Format.asprintf "Different type %a" pp_typ typ
       | exception Not_found ->
         failwith @@ Format.asprintf "Couldn't find function %s" f

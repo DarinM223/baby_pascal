@@ -102,7 +102,7 @@ let test_const_prop_branch () =
     @@ label (2, "")
     @@ instruction
          (call ~dest:(reg "c")
-            (Label (TFunction ([], Some TInteger64), (100, "f"), []))
+            (Label (TPointer (TFunction ([], Some TInteger64)), (100, "f"), []))
             [ Const 1 ])
     @@ branch ~args:[ reg "c" ] (3, "")
     @@ label ~args:[ name "d" ] (3, "")

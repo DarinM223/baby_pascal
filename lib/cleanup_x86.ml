@@ -34,7 +34,7 @@ let cleanup (state : Select_x86.State.t) (tmp_int : Target.physical_reg)
     | MemAddr { base; index; _ } ->
       Option.iter record_reg base;
       record_reg index
-    | Label (_, _, args) -> List.iter record_operand args
+    | Label (_, _, _, args) -> List.iter record_operand args
     | _ -> ()
   in
   let restore tail =
@@ -107,7 +107,7 @@ let cleanup (state : Select_x86.State.t) (tmp_int : Target.physical_reg)
   in
   (* convert jump arguments that are immediates to moves *)
   let lower_jump_label ls f = function
-    | X86.Target.Label (clz, l', args)
+    | X86.Target.Label (clz, w, l', args)
       when List.exists (fun l -> X86.Target.equal_label l' l) ls ->
       let phis =
         match X86.Cfg.(firstt (fst (fst (focus (idd (Some l')) cfg)))) with
@@ -117,17 +117,18 @@ let cleanup (state : Select_x86.State.t) (tmp_int : Target.physical_reg)
       let tail =
         List.fold_left lower_immediate_jump f (Utils.combine_drop args phis)
       in
-      (tail, X86.Target.Label (clz, l', args))
+      (tail, X86.Target.Label (clz, w, l', args))
     | op -> (f, op)
   in
   let reg_class_of_operand = function
     | Target.Imm _ -> Target.Int
     | Reg reg -> Target.Reg.reg_class reg
-    | Label (clz, _, _) -> clz
+    | Label (clz, _, _, _) -> clz
     | _ -> Int
   in
   let width_of_operand = function
     | Target.Reg reg -> Target.Reg.width reg
+    | Target.Label (_, width, _, _) -> width
     | _ -> 8
   in
   let tmp op =
@@ -182,7 +183,7 @@ let cleanup (state : Select_x86.State.t) (tmp_int : Target.physical_reg)
           (CBranch
              ( ({
                   instr;
-                  uses = Label (Float, _, _) :: _ :: first_use :: uses;
+                  uses = Label (Float, _, _, _) :: _ :: first_use :: uses;
                   defs;
                   _;
                 } as i),
@@ -198,7 +199,7 @@ let cleanup (state : Select_x86.State.t) (tmp_int : Target.physical_reg)
         @> Target.instr
              (Target.float_width "ucomi" (width_of_operand first_use))
              ~defs:[ tmp ] ~uses
-        @> Target.instr instr ~defs:[] ~uses:[ Label (Float, l1, []) ]
+        @> Target.instr instr ~defs:[] ~uses:[ Label (Float, 8, l1, []) ]
         @> Cfg.Last (Branch (Target.goto l2 [], l2))
       | Cfg.Last
           (CBranch
@@ -215,7 +216,7 @@ let cleanup (state : Select_x86.State.t) (tmp_int : Target.physical_reg)
         @> Target.instr
              (Target.int_width "cmp" (width_of_operand first_use))
              ~defs:[ tmp ] ~uses
-        @> Target.instr instr ~defs:[] ~uses:[ Label (Int, l1, []) ]
+        @> Target.instr instr ~defs:[] ~uses:[ Label (Int, 8, l1, []) ]
         @> Cfg.Last (Branch (Target.goto l2 [], l2))
       | Cfg.Last (CBranch _) as tail ->
         failwith
