@@ -96,6 +96,7 @@ module type State = sig
     new_stack_slot : int -> Target.operand;
     mutable curr_block : int;
     mutable stack_offset : int;
+    mutable stack_size : int;
     mutable frame_pointer : Target.reg option;
     mutable struct_return_arg_slot : Target.reg option;
   }
@@ -110,13 +111,6 @@ module type Select = sig
     State.t -> Undag.Target.instr -> (G.Target.operand -> G.tail) -> G.tail
   val reg_class_of_operand : Undag.Target.operand -> State.Target.reg_class
   val width_of_operand : Undag.Target.operand -> int
-  val call_conv :
-    caller:bool ->
-    State.t ->
-    int ->
-    State.Target.reg_class ->
-    int ->
-    G.Target.operand
   val entry :
     State.t ->
     Normalize.Target.reg list ->

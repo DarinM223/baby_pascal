@@ -621,18 +621,18 @@ module Writer = struct
              Target.pp_reg_class v.reg_class Target.pp_reg_constr v.reg_constr
       end
     | Tombstone -> ()
-  let pp_operand (stack_offset, frame_pointer) fmt = function
+  let pp_operand (stack_size, frame_pointer) fmt = function
     | Target.StackSlot { relative_to_base = true; offset } ->
       begin match frame_pointer with
       | Some reg -> Format.fprintf fmt "[%a, %d]" Target.pp_reg reg offset
       | None ->
         Target.pp_operand' pp_reg fmt
           (Target.StackSlot
-             { relative_to_base = false; offset = offset + stack_offset })
+             { relative_to_base = false; offset = offset + stack_size })
       end
     | Label (_, l, _) -> Format.fprintf fmt "%s" (snd l)
     | op -> Target.pp_operand' pp_reg fmt op
-  let rec pp_instr ((stack_offset, frame_pointer) as state) fmt i =
+  let rec pp_instr ((stack_size, frame_pointer) as state) fmt i =
     (* Lower adr reg, [sp, off] to add reg, sp, off
        Needs to be here because only at the end is the full stack offset
        calculated for frame pointer relative offsets *)
@@ -651,7 +651,7 @@ module Writer = struct
           {
             i with
             instr = "add";
-            uses = [ Reg (Physical Regs.sp); Imm (offset + stack_offset) ];
+            uses = [ Reg (Physical Regs.sp); Imm (offset + stack_size) ];
           }
       end
     | {

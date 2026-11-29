@@ -13,6 +13,7 @@ module State = struct
     new_stack_slot : int -> Target.operand;
     mutable curr_block : Cfg.uid;
     mutable stack_offset : int;
+    mutable stack_size : int;
     mutable frame_pointer : Target.reg option;
     mutable struct_return_arg_slot : Target.reg option;
   }
@@ -38,12 +39,14 @@ module State = struct
           (fun size ->
             let slot = r.stack_offset in
             r.stack_offset <- r.stack_offset + size;
+            r.stack_size <- r.stack_size + size;
             if Option.is_some r.frame_pointer then
               Target.StackSlot
                 { relative_to_base = true; offset = -(slot + size) }
             else Target.StackSlot { relative_to_base = false; offset = slot });
         curr_block = Cfg.entry_uid;
         stack_offset = 0;
+        stack_size = 0;
         frame_pointer = None;
         struct_return_arg_slot = None;
       }
@@ -490,6 +493,9 @@ module Select = struct
               in
               state.stack_offset <-
                 (state.stack_offset + (expected_alignment - 1))
+                land lnot (expected_alignment - 1);
+              state.stack_size <-
+                (state.stack_size + (expected_alignment - 1))
                 land lnot (expected_alignment - 1);
               let slot = state.new_stack_slot extended_typ_size in
               let slot_ptr = state.fresh_vreg Int 8 in

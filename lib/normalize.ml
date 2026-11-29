@@ -251,7 +251,7 @@ let normalize (module Fresh : Fresh) (globals : Ast.global_def list)
       begin match index_of field fields with
       | Some index ->
         let* record = go_expr record in
-        let tmp = Target.Reg (fresh (TPointer (fst exp))) in
+        let tmp = Target.Reg (fresh (fst exp)) in
         let rest = k tmp in
         fun zgraph ->
           Cfg.instruction

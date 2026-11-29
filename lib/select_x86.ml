@@ -13,6 +13,7 @@ module State = struct
     new_stack_slot : int -> Target.operand;
     mutable curr_block : Cfg.uid;
     mutable stack_offset : int;
+    mutable stack_size : int;
     mutable frame_pointer : Target.reg option;
     mutable struct_return_arg_slot : Target.reg option;
   }
@@ -38,12 +39,13 @@ module State = struct
           (fun size ->
             let slot = r.stack_offset in
             r.stack_offset <- r.stack_offset + size;
-            if Option.is_some r.frame_pointer then
-              Target.StackSlot
-                { relative_to_base = true; offset = -(slot + size) }
-            else Target.StackSlot { relative_to_base = false; offset = slot });
+            r.stack_size <- r.stack_size + size;
+            let offset stack_size = stack_size - (slot + size) in
+            Target.StackSlot
+              { relative_to_base = Option.is_some r.frame_pointer; offset });
         curr_block = Cfg.entry_uid;
         stack_offset = 0;
+        stack_size = 0;
         frame_pointer = None;
         (* Not needed for X86-64 because *)
         struct_return_arg_slot = None;
@@ -176,7 +178,21 @@ module Select = struct
           failwith "call_conv_return: invalid number of float return registers"
       end
 
-  let call_conv ~caller { State.fresh_vreg; new_stack_slot; _ } width = function
+  let call_stack_slot ~caller (state : State.t) frame_offset size () =
+    let offset = !frame_offset in
+    frame_offset := !frame_offset + size;
+    if caller then begin
+      state.stack_size <- state.stack_size + size;
+      Target.StackSlot { relative_to_base = false; offset = Fun.const offset }
+    end
+    else
+      Target.StackSlot
+        { relative_to_base = false; offset = (fun size -> size + offset) }
+
+  let ignore_stack () =
+    Target.StackSlot { relative_to_base = true; offset = Fun.id }
+
+  let call_conv ~on_stack { State.fresh_vreg; _ } width = function
     | Target.Int ->
       begin function
         | 0 -> Target.(Reg (constrained Regs.rdi (fresh_vreg Int width)))
@@ -185,11 +201,7 @@ module Select = struct
         | 3 -> Target.(Reg (constrained Regs.rcx (fresh_vreg Int width)))
         | 4 -> Target.(Reg (constrained Regs.r8 (fresh_vreg Int width)))
         | 5 -> Target.(Reg (constrained Regs.r9 (fresh_vreg Int width)))
-        | n ->
-          (* todo: handle arbitrary width stack slots for pass by value structs > 16 bytes *)
-          if caller then new_stack_slot 8
-          else
-            Target.StackSlot { relative_to_base = true; offset = (n - 5) * 8 }
+        | _ -> on_stack ()
       end
     | Target.Float ->
       begin function
@@ -201,11 +213,7 @@ module Select = struct
         | 5 -> Target.(Reg (constrained Regs.xmm5 (fresh_vreg Float width)))
         | 6 -> Target.(Reg (constrained Regs.xmm6 (fresh_vreg Float width)))
         | 7 -> Target.(Reg (constrained Regs.xmm7 (fresh_vreg Float width)))
-        | n ->
-          (* todo: handle arbitrary width stack slots for pass by value structs > 16 bytes *)
-          if caller then new_stack_slot 8
-          else
-            Target.StackSlot { relative_to_base = true; offset = (n - 7) * 8 }
+        | _ -> on_stack ()
       end
 
   let reuse_instr tmp dest instr =
@@ -553,6 +561,7 @@ module Select = struct
         | Label (typ, width, l, []) -> (typ, width, l)
         | _ -> failwith "call: expected function to be label"
       in
+      let frame_offset = ref 0 in
       let rec build_args ~int_dests ~int_args ~float_dests ~float_args
           ~int_param_idx ~float_param_idx k = function
         | (arg, arg') :: args ->
@@ -564,7 +573,9 @@ module Select = struct
                  and then pass in a pointer to the data using the
                  calling convention (which may also make a stack slot) *)
               let typ_size = Ast.sizeof typ in
-              let slot = state.new_stack_slot typ_size in
+              let slot =
+                call_stack_slot ~caller:true state frame_offset typ_size ()
+              in
               let slot_ptr = state.fresh_vreg Int 8 in
               let mk_tmp () = state.fresh_vreg Int 8 in
               let arg_reg =
@@ -572,15 +583,13 @@ module Select = struct
                 | Target.Reg reg -> reg
                 | _ -> failwith "expected struct arg to reside in a register"
               in
-              let dest = call_conv ~caller:true state width Int int_param_idx in
               let k tail =
                 instr "leaq" ~defs:[ Reg slot_ptr ] ~uses:[ slot ]
                 @> copy_value ~size:typ_size ~dest:slot_ptr ~src:arg_reg ~mk_tmp
                 @@ k tail
               in
-              build_args ~int_dests:(dest :: int_dests)
-                ~int_args:(Reg slot_ptr :: int_args) ~float_dests ~float_args
-                ~int_param_idx:(int_param_idx + 1) ~float_param_idx k args
+              build_args ~int_dests ~int_args ~float_dests ~float_args
+                ~int_param_idx ~float_param_idx k args
             in
             let handle_regs int_param_idx float_param_idx regs =
               (* reg <- offset(arg') where offset starts at 0 and increments by 8 *)
@@ -617,12 +626,14 @@ module Select = struct
               let rec build_regs int_param_idx float_param_idx acc = function
                 | INTEGER :: rest ->
                   let r =
-                    call_conv ~caller:false state width Int int_param_idx
+                    call_conv ~on_stack:ignore_stack state width Int
+                      int_param_idx
                   in
                   build_regs (int_param_idx + 1) float_param_idx (r :: acc) rest
                 | SSE :: rest ->
                   let r =
-                    call_conv ~caller:false state width Float float_param_idx
+                    call_conv ~on_stack:ignore_stack state width Float
+                      float_param_idx
                   in
                   build_regs int_param_idx (float_param_idx + 1) (r :: acc) rest
                 | NO_CLASS :: rest ->
@@ -632,7 +643,7 @@ module Select = struct
               let int_param_idx', float_param_idx', regs =
                 build_regs int_param_idx float_param_idx [] chunks
               in
-              (* Use caller:false so that new stack slots aren't created,
+              (* Using ignore_stack so that new stack slots aren't created,
                  and we can check if we ran out of registers by seeing if
                  the result has any stack slots *)
               if
@@ -649,13 +660,21 @@ module Select = struct
             let clz = reg_class_of_operand arg in
             begin match clz with
             | Int ->
-              let dest = call_conv ~caller:true state width clz int_param_idx in
+              let dest =
+                call_conv
+                  ~on_stack:
+                    (call_stack_slot ~caller:true state frame_offset width)
+                  state width clz int_param_idx
+              in
               build_args ~int_dests:(dest :: int_dests)
                 ~int_args:(arg' :: int_args) ~float_dests ~float_args
                 ~int_param_idx:(int_param_idx + 1) ~float_param_idx k args
             | Float ->
               let dest =
-                call_conv ~caller:true state width clz float_param_idx
+                call_conv
+                  ~on_stack:
+                    (call_stack_slot ~caller:true state frame_offset width)
+                  state width clz float_param_idx
               in
               build_args ~int_dests ~int_args ~float_dests:(dest :: float_dests)
                 ~float_args:(arg' :: float_args) ~int_param_idx
@@ -679,7 +698,11 @@ module Select = struct
         | Ast.TRecord fields ->
           begin match classify_struct fields with
           | Memory ->
-            let rdi = call_conv ~caller:true state 8 Int 0 in
+            let rdi =
+              call_conv
+                ~on_stack:(call_stack_slot ~caller:true state frame_offset 8)
+                state 8 Int 0
+            in
             let slot = state.new_stack_slot dest_typ_size in
             let slot_ptr = state.fresh_vreg Int 8 in
             ( 1,
@@ -880,6 +903,16 @@ module Select = struct
       | _ -> failwith "Select_X86: expected source of load to be a register"
       end
     | Undag.Target.Store (dest, value) ->
+      let dest_typ = typ_of_operand dest in
+      let dest_width =
+        match dest_typ with
+        | Ast.TPointer typ | TArray (typ, _, _) -> width_of_typ typ
+        | typ ->
+          failwith
+          @@ Format.asprintf "Invalid store with destination type %a" Ast.pp_typ
+               typ
+      in
+      let dest_reg_class = reg_class_of_operand dest in
       let* dest = translate_operand dest in
       let* value = translate_operand value in
       begin match dest with
@@ -888,7 +921,9 @@ module Select = struct
           Target.MemAddr
             { base = Some reg; displacement = 0; scale = 0; index = reg }
         in
-        Target.mov ~dest ~src:value @> k (Imm 0)
+        Target.mov_with ~reg_class:dest_reg_class ~width:dest_width ~dest
+          ~src:value
+        @> k (Imm 0)
       | _ ->
         failwith "Select_X86: expected destination of store to be a register"
       end
@@ -897,22 +932,25 @@ module Select = struct
 
   let entry state args ret =
     let open Target in
+    let frame_offset = ref 8 in
     let rec build_args ~int_dests ~int_args ~float_dests ~float_args
         ~int_param_idx ~float_param_idx k = function
       | (((Ast.TRecord fields as typ), _) as arg) :: rest ->
         let width = width_of_operand (Reg arg) in
+        let typ_size = Ast.sizeof typ in
         let handle_memory () =
           (* Pass the pointer of the caller's stack slot into a new register *)
-          let src = call_conv ~caller:false state width Int int_param_idx in
+          let slot =
+            call_stack_slot ~caller:false state frame_offset typ_size ()
+          in
           let dest = Target.reg (State.assign_vreg state Int (Reg arg)) in
-          build_args ~int_dests:(dest :: int_dests) ~int_args:(src :: int_args)
-            ~float_dests ~float_args ~int_param_idx:(int_param_idx + 1)
-            ~float_param_idx k rest
+          let k tail = instr "leaq" ~defs:[ dest ] ~uses:[ slot ] @> k tail in
+          build_args ~int_dests ~int_args ~float_dests ~float_args
+            ~int_param_idx ~float_param_idx k rest
         in
         let handle_regs ~int_dests ~int_args ~float_dests ~float_args
             ~int_param_idx ~float_param_idx regs =
           (* Allocate a new stack slot, and copy the integer registers into the offsets *)
-          let typ_size = Ast.sizeof typ in
           let slot = state.new_stack_slot typ_size in
           let slot_ptr = State.assign_vreg state Int (Reg arg) in
           let k tail =
@@ -944,7 +982,9 @@ module Select = struct
           let rec build_regs ~int_dests ~int_args ~float_dests ~float_args
               ~int_param_idx ~float_param_idx acc = function
             | INTEGER :: rest ->
-              let arg = call_conv ~caller:false state width Int int_param_idx in
+              let arg =
+                call_conv ~on_stack:ignore_stack state width Int int_param_idx
+              in
               let dest = Reg (state.fresh_vreg Int width) in
               build_regs ~int_dests:(dest :: int_dests)
                 ~int_args:(arg :: int_args) ~float_dests ~float_args
@@ -952,7 +992,8 @@ module Select = struct
                 (dest :: acc) rest
             | SSE :: rest ->
               let arg =
-                call_conv ~caller:false state width Float float_param_idx
+                call_conv ~on_stack:ignore_stack state width Float
+                  float_param_idx
               in
               let dest = Reg (state.fresh_vreg Float width) in
               build_regs ~int_dests ~int_args ~float_dests:(dest :: float_dests)
@@ -963,7 +1004,7 @@ module Select = struct
                 ~int_param_idx ~float_param_idx acc rest
             | [] ->
               let regs = List.rev acc in
-              (* Use caller:false so that new stack slots aren't created,
+              (* Using ignore_stack so that new stack slots aren't created,
                  and we can check if we ran out of registers by seeing if
                  the result has any stack slots *)
               if
@@ -986,13 +1027,21 @@ module Select = struct
         let clz = reg_class_of_operand (Reg arg) in
         begin match clz with
         | Int ->
-          let src = call_conv ~caller:false state width clz int_param_idx in
+          let src =
+            call_conv
+              ~on_stack:(call_stack_slot ~caller:false state frame_offset width)
+              state width clz int_param_idx
+          in
           let dest = Target.reg (State.assign_vreg state clz (Reg arg)) in
           build_args ~int_dests:(dest :: int_dests) ~int_args:(src :: int_args)
             ~float_dests ~float_args ~int_param_idx:(int_param_idx + 1)
             ~float_param_idx k rest
         | Float ->
-          let src = call_conv ~caller:false state width clz float_param_idx in
+          let src =
+            call_conv
+              ~on_stack:(call_stack_slot ~caller:false state frame_offset width)
+              state width clz float_param_idx
+          in
           let dest = Target.reg (State.assign_vreg state clz (Reg arg)) in
           build_args ~int_dests ~int_args ~float_dests:(dest :: float_dests)
             ~float_args:(src :: float_args) ~int_param_idx

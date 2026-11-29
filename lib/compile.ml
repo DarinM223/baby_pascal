@@ -197,7 +197,7 @@ module X86 = struct
       let cfg = X86.SequentializeInt.sequentialize cfg in
       let cfg = X86.SequentializeFloat.sequentialize cfg in
       let cfg = Cleanup_x86.cleanup state X86.Regs.r10 X86.Regs.xmm10 cfg in
-      ((state.stack_offset, state.frame_pointer), cfg)
+      ((state.stack_size, state.frame_pointer), cfg)
     in
     compile_shared lower_isa program
 
@@ -299,7 +299,7 @@ module Arm = struct
       let cfg = Arm.SequentializeInt.sequentialize cfg in
       let cfg = Arm.SequentializeFloat.sequentialize cfg in
       let cfg = Arm.Regs.(Cleanup_arm.cleanup state x10 x11 d20 d21 cfg) in
-      ((state.stack_offset, state.frame_pointer), cfg)
+      ((state.stack_size, state.frame_pointer), cfg)
     in
     compile_shared lower_isa program
 

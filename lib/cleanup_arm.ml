@@ -5,7 +5,7 @@ module RegSet = Set.Make (Arm.Target.Reg)
 module RegHashtbl = CCHashtbl.Make (Arm.Target.Reg)
 
 (** aligns stack offset to multiple of 16 if a function is called *)
-let align_stack_offset called_function offset =
+let align_to_16 called_function offset =
   if called_function && offset mod 16 <> 0 then offset + 8 else offset
 
 let ( @> ) i t = Cfg.Tail (Instruction i, t)
@@ -98,9 +98,7 @@ let cleanup (state : Select_arm.State.t) (int_tmp1 : Target.physical_reg)
     | _ -> fun t -> Target.instr "str" ~defs:[] ~uses:[ src; dest ] @> t
   in
   let restore tail =
-    let aligned_stack_offset =
-      align_stack_offset !called_function state.stack_offset
-    in
+    let aligned_stack_size = align_to_16 !called_function state.stack_size in
     let tail =
       Cfg.Tail
         ( Instruction
@@ -127,11 +125,11 @@ let cleanup (state : Select_arm.State.t) (int_tmp1 : Target.physical_reg)
           ( Instruction (Target.mov ~dest:(Reg (Physical Regs.sp)) ~src:(Reg fp)),
             tail )
       | None ->
-        if aligned_stack_offset > 0 then
+        if aligned_stack_size > 0 then
           Cfg.Tail
             ( Instruction
                 (Target.instr "add" ~defs:[ Reg (Physical Regs.sp) ]
-                   ~uses:[ Reg (Physical Regs.sp); Imm aligned_stack_offset ]),
+                   ~uses:[ Reg (Physical Regs.sp); Imm aligned_stack_size ]),
               tail )
         else tail
     in
@@ -140,9 +138,7 @@ let cleanup (state : Select_arm.State.t) (int_tmp1 : Target.physical_reg)
       used_callee_saves tail
   in
   let prelude head =
-    let aligned_stack_offset =
-      align_stack_offset !called_function state.stack_offset
-    in
+    let aligned_stack_size = align_to_16 !called_function state.stack_size in
     let head =
       Cfg.Head
         ( head,
@@ -172,12 +168,12 @@ let cleanup (state : Select_arm.State.t) (int_tmp1 : Target.physical_reg)
       | None -> head
     in
     let head =
-      if aligned_stack_offset > 0 then
+      if aligned_stack_size > 0 then
         Cfg.Head
           ( head,
             Instruction
               (Target.instr "sub" ~defs:[ Reg (Physical Regs.sp) ]
-                 ~uses:[ Reg (Physical Regs.sp); Imm aligned_stack_offset ]) )
+                 ~uses:[ Reg (Physical Regs.sp); Imm aligned_stack_size ]) )
       else head
     in
     RegHashtbl.fold

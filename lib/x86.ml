@@ -113,7 +113,7 @@ module Target = struct
         relative_to_base : bool;
             (** if true, then offset is added to base pointer (the original
                 stack pointer) instead of the current stack pointer *)
-        offset : int;
+        offset : int -> int; [@equal fun a b -> a 0 = b 0 && a 8 = b 8]
       }
     | Label of reg_class * int * label * operand list
   [@@deriving eq]
@@ -132,7 +132,12 @@ module Target = struct
       Format.fprintf fmt "%d(%%%a,%%%a,%d)" displacement
         (Format.pp_print_option pp_reg)
         base pp_reg index scale
-    | StackSlot { offset; _ } -> Format.fprintf fmt "%d(%%rsp)" offset
+    | StackSlot { relative_to_base; offset; _ } ->
+      let offset = offset 0 in
+      if relative_to_base then Format.fprintf fmt "%d(%%rbp)" offset
+      else if offset < 0 then
+        Format.fprintf fmt "($STACK_SIZE - %d)(%%rsp)" (abs offset)
+      else Format.fprintf fmt "($STACK_SIZE + %d)(%%rsp)" offset
     | Label (_, _, l, []) -> Format.fprintf fmt "%s" (snd l)
     | Label (_, _, l, args) ->
       Format.fprintf fmt "%s(%a)" (snd l)
@@ -391,6 +396,35 @@ module Target = struct
       invalid_arg
       @@ Format.asprintf "unsupported floating-point move width: %d" width
 
+  let mov_with ~width ~reg_class ~dest ~src =
+    let instr_name =
+      match reg_class with
+      | Float ->
+        begin match width with
+        | 4 -> "movss"
+        | 8 -> "movsd"
+        | 16 -> "movups"
+        | width ->
+          invalid_arg
+          @@ Format.asprintf
+               "unsupported floating-point move width: %d dest: %a src: %a"
+               width pp_operand dest pp_operand src
+        end
+      | _ ->
+        begin match width with
+        | 1 -> "movb"
+        | 2 -> "movw"
+        | 4 -> "movl"
+        | 8 -> "movq"
+        | width ->
+          invalid_arg
+          @@ Format.asprintf
+               "unsupported integer move width: %d dest: %a src: %a" width
+               pp_operand dest pp_operand src
+        end
+    in
+    instr instr_name ~defs:[ dest ] ~uses:[ src ]
+
   let mov ~dest ~src =
     let reg_class_of op =
       match destruct_reg op with
@@ -416,33 +450,10 @@ module Target = struct
       | Some width, _ | None, Some width -> width
       | None, None -> 8
     in
-    let instr_name =
-      match (reg_class_of dest, reg_class_of src) with
-      | Some Float, _ | _, Some Float ->
-        begin match width with
-        | 4 -> "movss"
-        | 8 -> "movsd"
-        | 16 -> "movups"
-        | width ->
-          invalid_arg
-          @@ Format.asprintf
-               "unsupported floating-point move width: %d dest: %a src: %a"
-               width pp_operand dest pp_operand src
-        end
-      | _ ->
-        begin match width with
-        | 1 -> "movb"
-        | 2 -> "movw"
-        | 4 -> "movl"
-        | 8 -> "movq"
-        | width ->
-          invalid_arg
-          @@ Format.asprintf
-               "unsupported integer move width: %d dest: %a src: %a" width
-               pp_operand dest pp_operand src
-        end
-    in
-    instr instr_name ~defs:[ dest ] ~uses:[ src ]
+    match (reg_class_of dest, reg_class_of src) with
+    | Some Float, _ | _, Some Float ->
+      mov_with ~reg_class:Float ~width ~dest ~src
+    | _ -> mov_with ~reg_class:Int ~width ~dest ~src
 
   let pcopy ~dests ~srcs = instr "pcopy" ~defs:dests ~uses:srcs
   let is_side_effectful _ = true
@@ -593,15 +604,14 @@ module Writer = struct
              Target.pp_reg_class v.reg_class Target.pp_reg_constr v.reg_constr
       end
     | Tombstone -> ()
-  let pp_operand (stack_offset, frame_pointer) fmt = function
+  let pp_operand (stack_size, frame_pointer) fmt = function
     | Target.StackSlot { relative_to_base = true; offset } ->
       begin match frame_pointer with
-      | Some reg -> Format.fprintf fmt "%d(%%%a)" offset Target.pp_reg reg
-      | None ->
-        Target.pp_operand' pp_reg fmt
-          (Target.StackSlot
-             { relative_to_base = false; offset = offset + stack_offset })
+      | Some reg -> Format.fprintf fmt "%d(%%%a)" (offset 0) Target.pp_reg reg
+      | None -> Format.fprintf fmt "%d(%%rsp)" (offset stack_size)
       end
+    | Target.StackSlot { offset; _ } ->
+      Format.fprintf fmt "%d(%%rsp)" (offset stack_size)
     | Label (_, _, l, _) -> Format.fprintf fmt "%s" (snd l)
     | op -> Target.pp_operand' pp_reg fmt op
   let pp_instr state fmt i =
