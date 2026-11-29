@@ -573,8 +573,11 @@ module Select = struct
                  and then pass in a pointer to the data using the
                  calling convention (which may also make a stack slot) *)
               let typ_size = Ast.sizeof typ in
+              (* round up size to a multiple of 8 *)
+              let extended_typ_size = (typ_size + 7) land lnot 7 in
               let slot =
-                call_stack_slot ~caller:true state frame_offset typ_size ()
+                call_stack_slot ~caller:true state frame_offset
+                  extended_typ_size ()
               in
               let slot_ptr = state.fresh_vreg Int 8 in
               let mk_tmp () = state.fresh_vreg Int 8 in
@@ -939,9 +942,12 @@ module Select = struct
         let width = width_of_operand (Reg arg) in
         let typ_size = Ast.sizeof typ in
         let handle_memory () =
+          (* round up size to a multiple of 8 *)
+          let extended_typ_size = (typ_size + 7) land lnot 7 in
           (* Pass the pointer of the caller's stack slot into a new register *)
           let slot =
-            call_stack_slot ~caller:false state frame_offset typ_size ()
+            call_stack_slot ~caller:false state frame_offset extended_typ_size
+              ()
           in
           let dest = Target.reg (State.assign_vreg state Int (Reg arg)) in
           let k tail = instr "leaq" ~defs:[ dest ] ~uses:[ slot ] @> k tail in

@@ -140,7 +140,7 @@ module Target = struct
         relative_to_base : bool;
             (** if true, then offset is added to base pointer (the original
                 stack pointer) instead of the current stack pointer *)
-        offset : int;
+        offset : int -> int; [@equal fun a b -> a 0 = b 0 && a 8 = b 8]
       }
     | Label of reg_class * label * operand list
   [@@deriving eq]
@@ -161,7 +161,12 @@ module Target = struct
       failwith
         "Memory address with nonzero displacement and scale not allowed in \
          AARCH64"
-    | StackSlot { offset; _ } -> Format.fprintf fmt "[sp, %d]" offset
+    | StackSlot { relative_to_base; offset; _ } ->
+      let offset = offset 0 in
+      if relative_to_base then Format.fprintf fmt "[fp, %d]" offset
+      else if offset < 0 then
+        Format.fprintf fmt "[sp, $STACK_SIZE - %d]" (abs offset)
+      else Format.fprintf fmt "[sp, $STACK_SIZE + %d]" offset
     | Label (_, l, []) -> Format.fprintf fmt "%s" (snd l)
     | Label (_, l, args) ->
       Format.fprintf fmt "%s(%a)" (snd l)
@@ -624,12 +629,11 @@ module Writer = struct
   let pp_operand (stack_size, frame_pointer) fmt = function
     | Target.StackSlot { relative_to_base = true; offset } ->
       begin match frame_pointer with
-      | Some reg -> Format.fprintf fmt "[%a, %d]" Target.pp_reg reg offset
-      | None ->
-        Target.pp_operand' pp_reg fmt
-          (Target.StackSlot
-             { relative_to_base = false; offset = offset + stack_size })
+      | Some reg -> Format.fprintf fmt "[%a, %d]" Target.pp_reg reg (offset 0)
+      | None -> Format.fprintf fmt "[sp, %d]" (offset stack_size)
       end
+    | Target.StackSlot { offset; _ } ->
+      Format.fprintf fmt "[sp, %d]" (offset stack_size)
     | Label (_, l, _) -> Format.fprintf fmt "%s" (snd l)
     | op -> Target.pp_operand' pp_reg fmt op
   let rec pp_instr ((stack_size, frame_pointer) as state) fmt i =
@@ -645,13 +649,13 @@ module Writer = struct
       begin match frame_pointer with
       | Some reg ->
         pp_instr state fmt
-          { i with instr = "add"; uses = [ Reg reg; Imm offset ] }
+          { i with instr = "add"; uses = [ Reg reg; Imm (offset 0) ] }
       | None ->
         pp_instr state fmt
           {
             i with
             instr = "add";
-            uses = [ Reg (Physical Regs.sp); Imm (offset + stack_size) ];
+            uses = [ Reg (Physical Regs.sp); Imm (offset stack_size) ];
           }
       end
     | {
@@ -660,7 +664,11 @@ module Writer = struct
      _;
     } ->
       pp_instr state fmt
-        { i with instr = "add"; uses = [ Reg (Physical Regs.sp); Imm offset ] }
+        {
+          i with
+          instr = "add";
+          uses = [ Reg (Physical Regs.sp); Imm (offset stack_size) ];
+        }
     | _ ->
       let pp_operands =
         Format.pp_print_list ~pp_sep:Utils.pp_sep (pp_operand state)
