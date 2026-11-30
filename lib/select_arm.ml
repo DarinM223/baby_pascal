@@ -65,11 +65,16 @@ module Select = struct
     let exception Failed in
     try
       let rec visit_type float_typ base_offset acc = function
-        | Ast.TInteger | TBoolean | TChar | TVoid | TFunction _ | TPointer _ ->
+        | Ast.TInteger64 | TInteger32 | TInteger16 | TBoolean | TChar | TVoid
+        | TFunction _ | TPointer _ ->
           raise Failed
         | TDouble ->
           if float_typ = None || float_typ = Some Ast.TDouble then
             (Some Ast.TDouble, base_offset :: acc)
+          else raise Failed
+        | TSingle ->
+          if float_typ = None || float_typ = Some Ast.TSingle then
+            (Some Ast.TSingle, base_offset :: acc)
           else raise Failed
         | TRecord fields ->
           List.fold_left
@@ -79,10 +84,10 @@ module Select = struct
               in
               visit_type float_typ base_offset offsets typ)
             (float_typ, acc) fields
-        | TArray (typ, num_elems) ->
+        | TArray (typ, min_bound, max_bound) ->
           let typ_size = Ast.sizeof typ in
           let rec go i (float_typ, acc) =
-            if i >= num_elems then (float_typ, acc)
+            if i >= max_bound - min_bound then (float_typ, acc)
             else
               go (i + 1)
                 (visit_type float_typ (base_offset + (typ_size * i)) acc typ)
@@ -875,7 +880,7 @@ include Isa.Codegen (Target) (Arm.Cfg) (Select)
 let%expect_test "Fibonacci code generation" =
   let cfg = Examples.fibonacci in
   let _, cfg =
-    codegen_test_helper ~args:[ (TInteger, "v") ] (State.init ()) cfg
+    codegen_test_helper ~args:[ (TInteger64, "v") ] (State.init ()) cfg
   in
   Format.printf "%a" Arm.Printer.pp_graph cfg;
   [%expect

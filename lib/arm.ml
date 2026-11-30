@@ -179,13 +179,13 @@ module Target = struct
   let label typ label args =
     let clz =
       match typ with
-      | Ast.TDouble -> Float
+      | Ast.TDouble | TSingle -> Float
       | _ -> Int
     in
     Label (clz, label, args)
   let destruct_label = function
     | Label (Float, l, args) -> Some (Ast.TDouble, l, args)
-    | Label (Int, l, args) -> Some (Ast.TInteger, l, args)
+    | Label (Int, l, args) -> Some (Ast.TInteger64, l, args)
     | _ -> None
   let rec fold_reg_operand (f : 'a -> reg -> 'a * reg) (acc : 'a) = function
     | Reg r ->

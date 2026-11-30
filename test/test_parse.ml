@@ -3,16 +3,16 @@ open Baby_pascal
 let test_example_1 () =
   let program =
     {|
-var hello : integer;
+var hello : int64;
 
 // adds two numbers
-function add(a : integer, b : integer) : integer;
+function add(a : int64, b : int64) : int64;
 begin
     add := a + b;
 end
 
-// prints an integer
-procedure foo(a : integer);
+// prints an int64
+procedure foo(a : int64);
 begin
     print(a);
 end
@@ -33,17 +33,17 @@ end
   let expected =
     {
       Ast.globals =
-        [ { id = "hello"; typ = Ast.TInteger; value = Ast.External } ];
+        [ { id = "hello"; typ = Ast.TInteger64; value = Ast.External } ];
       decls =
         [
           Ast.Procedure
             ( "foo",
-              [ ("a", Ast.TInteger) ],
+              [ ("a", Ast.TInteger64) ],
               Ast.Group [ Ast.Call ("print", [ Ast.Var "a" ]) ] );
           Ast.Function
             ( "add",
-              [ ("a", Ast.TInteger); ("b", Ast.TInteger) ],
-              Ast.TInteger,
+              [ ("a", Ast.TInteger64); ("b", Ast.TInteger64) ],
+              Ast.TInteger64,
               Ast.Group
                 [
                   Ast.Assign

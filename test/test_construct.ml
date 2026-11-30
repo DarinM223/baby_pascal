@@ -1,14 +1,14 @@
 open Alcotest
 open Baby_pascal
 
-let name' s i = (Ast.TInteger, Normalize.(Name.update_index i (Target.name s)))
-let reg' s i = Normalize.Target.Reg (TInteger, snd (name' s i))
+let name' s i = (Ast.TInteger64, Normalize.(Name.update_index i (Target.name s)))
+let reg' s i = Normalize.Target.Reg (TInteger64, snd (name' s i))
 
 let test_figure_19_2 () =
   let cfg =
     let open Normalize.Target in
     let open Normalize.Cfg in
-    let reg = reg TInteger in
+    let reg = reg TInteger64 in
     unfocus
     @@ branch (1, "label1")
     @@ label (1, "label1")
@@ -65,7 +65,7 @@ let test_figure_19_3 () =
   let cfg =
     let open Normalize.Target in
     let open Normalize.Cfg in
-    let reg = reg TInteger in
+    let reg = reg TInteger64 in
     unfocus
     @@ branch (1, "label1")
     @@ label (1, "label1")
@@ -116,6 +116,9 @@ let test_figure_19_4 () =
   let ast =
     Ast.Group
       [
+        Declare ("i", TInteger64);
+        Declare ("j", TInteger64);
+        Declare ("k", TInteger64);
         Assign (Var "i", Int 1);
         Assign (Var "j", Int 1);
         Assign (Var "k", Int 0);
@@ -133,6 +136,7 @@ let test_figure_19_4 () =
                     Assign (Var "j", Var "k");
                     Assign (Var "k", Bop (Add, Var "k", Int 2));
                   ] ) );
+        Declare ("result", TInteger64);
         Assign (Var "result", Var "j");
       ]
   in
@@ -186,6 +190,7 @@ let test_pruned () =
   let ast =
     Ast.Group
       [
+        Declare ("i", TInteger64);
         If
           ( Bop (Lt, Var "i", Int 2),
             Assign (Var "y", Int 1),
@@ -194,13 +199,14 @@ let test_pruned () =
           ( Bop (Lt, Var "i", Int 2),
             Assign (Var "z", Int 1),
             Assign (Var "z", Var "x") );
+        Declare ("result", TInteger64);
         Assign (Var "result", Var "z");
       ]
   in
   let _, ast =
     let venv =
       List.fold_left
-        (fun m v -> Check.M.add v Ast.TInteger m)
+        (fun m v -> Check.M.add v Ast.TInteger64 m)
         Check.M.empty [ "i"; "x"; "y"; "z" ]
     in
     Check.(check_stmt venv M.empty ast)

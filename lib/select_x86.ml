@@ -75,8 +75,7 @@ module Select = struct
     | INTEGER, _ | _, INTEGER -> INTEGER
     | _ -> SSE
 
-  (* Only supports unpacked structs and maximum float or integer size is 8 bytes.
-     32 bit floats are not supported yet. *)
+  (* Only supports unpacked structs and maximum float or integer size is 8 bytes.  *)
   let classify_struct fields =
     let rec classify_chunks size fields =
       let classes =
@@ -87,16 +86,17 @@ module Select = struct
         classes.(i) <- merge_classes (classes.(i), clz)
       in
       let rec visit_type offset = function
-        | Ast.TInteger | TBoolean | TChar -> merge_with offset INTEGER
-        | TDouble -> merge_with offset SSE
+        | Ast.TInteger64 | TInteger32 | TInteger16 | TBoolean | TChar ->
+          merge_with offset INTEGER
+        | TSingle | TDouble -> merge_with offset SSE
         | TVoid -> failwith "Void type not supported inside structure"
         | TFunction (_, _) ->
           failwith "Function type stored by value in structure"
         | TPointer _ -> merge_with offset INTEGER
         | TRecord fields -> go offset fields fields
-        | TArray (typ, num_elems) ->
+        | TArray (typ, min_bound, max_bound) ->
           let typ_size = Ast.sizeof typ in
-          for i = 0 to num_elems - 1 do
+          for i = 0 to max_bound - min_bound - 1 do
             visit_type (offset + (typ_size * i)) typ
           done
       and go base_offset fields = function
@@ -856,7 +856,7 @@ include Isa.Codegen (Target) (X86.Cfg) (Select)
 let%expect_test "Fibonacci code generation" =
   let cfg = Examples.fibonacci in
   let _, cfg =
-    codegen_test_helper ~args:[ (TInteger, "v") ] (State.init ()) cfg
+    codegen_test_helper ~args:[ (TInteger64, "v") ] (State.init ()) cfg
   in
   Format.printf "%a" X86.Printer.pp_graph cfg;
   [%expect

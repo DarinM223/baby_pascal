@@ -1,6 +1,6 @@
-var printInteger : (integer): void;
+var printInteger : (int64): void;
 
-function factorial(n : integer) : integer;
+function factorial(n : int64) : int64;
 begin
   // Edge cases
   factorial := 0;
@@ -9,7 +9,7 @@ begin
 
   if n > 0 then
   begin
-    accumulator := 1;
+    var accumulator : int64 := 1;
     while n > 1 do
     begin
       accumulator := accumulator * n;

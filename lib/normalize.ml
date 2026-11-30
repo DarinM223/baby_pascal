@@ -175,7 +175,7 @@ let normalize (module Fresh : Fresh) (globals : Ast.global_def list)
       k (Target.Label (TDouble, (-1, id), []))
     | String s ->
       (* emit global string constant, and return label to it *)
-      let typ = Ast.TArray (TChar, String.length s) in
+      let typ = Ast.TArray (TChar, 0, String.length s) in
       let id = Name.label (snd (fresh typ)) in
       globals := { id; typ; value = Initialized (ConstString s) } :: !globals;
       k (Target.Label (typ, (-1, id), []))
@@ -196,7 +196,7 @@ let normalize (module Fresh : Fresh) (globals : Ast.global_def list)
              let ptr = Target.Reg (fresh (TPointer elem_typ)) in
              Cfg.instruction
                (Target.GetElementPtr
-                  (ptr, fst exp, array, [ (TInteger, Target.Const i) ]))
+                  (ptr, fst exp, array, [ (TInteger64, Target.Const i) ]))
              @@ Cfg.instruction (Target.Store (ptr, init_expr))
              @@ f zgraph)
           (CCList.range 0 (size - 1))
@@ -223,15 +223,22 @@ let normalize (module Fresh : Fresh) (globals : Ast.global_def list)
       let rest = k tmp in
       fun zgraph -> Cfg.instruction (Target.Load (tmp, e)) @@ rest @@ zgraph
     | Addrof _ -> failwith "Addrof normalization not implemented yet"
-    | ArrayIndex (((array_typ, _) as array), ((index_typ, _) as index)) ->
+    | ArrayIndex
+        ( (((Ast.TArray (_, min_bound, _) as array_typ), _) as array),
+          ((index_typ, _) as index) ) ->
       let* array = go_expr array in
       let* index = go_expr index in
-      let tmp = Target.Reg (fresh (TPointer array_typ)) in
-      let rest = k tmp in
+      let tmp1 = Target.Reg (fresh index_typ) in
+      let tmp2 = Target.Reg (fresh (TPointer array_typ)) in
+      let rest = k tmp2 in
       fun zgraph ->
         Cfg.instruction
-          (Target.GetElementPtr (tmp, array_typ, array, [ (index_typ, index) ]))
+          (Target.bop Ast.Sub ~dest:tmp1 ~src1:index ~src2:(Const min_bound))
+        @@ Cfg.instruction
+             (Target.GetElementPtr
+                (tmp2, array_typ, array, [ (index_typ, tmp1) ]))
         @@ rest @@ zgraph
+    | ArrayIndex _ -> failwith "Unknown type for array index"
     | RecordField (((TRecord fields, _) as record), field) ->
       let index_of field =
         let rec go idx = function
@@ -249,7 +256,7 @@ let normalize (module Fresh : Fresh) (globals : Ast.global_def list)
         fun zgraph ->
           Cfg.instruction
             (Target.GetElementPtr
-               (tmp, TRecord fields, record, [ (TInteger, Const index) ]))
+               (tmp, TRecord fields, record, [ (TInteger64, Const index) ]))
           @@ rest @@ zgraph
       | None ->
         failwith
@@ -295,7 +302,11 @@ let normalize (module Fresh : Fresh) (globals : Ast.global_def list)
   and go_stmt (next : Cfg.label Lazy.t) : Ast.Typed.stmt -> Cfg.nodes = function
     | Ast.Typed.Declare (x, typ) ->
       let x = Target.reg typ x in
-      Cfg.instruction (Target.Alloca (x, Ast.sizeof typ))
+      begin match typ with
+      | TRecord _ | TArray _ ->
+        Cfg.instruction (Target.Alloca (x, Ast.sizeof typ))
+      | _ -> Fun.id
+      end
     | Ast.Typed.Assign ((_, Deref ptr), value) ->
       let* ptr = go_expr ptr in
       let* value = go_expr value in

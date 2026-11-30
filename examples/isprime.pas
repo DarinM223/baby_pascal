@@ -1,19 +1,19 @@
-var printInteger : (integer): void;
+var printInteger : (int64): void;
 var printChar : (char): void;
 
-function is_prime(n : integer) : integer;
+function is_prime(n : int64) : int64;
 begin
   if n <= 1 then
     is_prime := 0
   else
   begin
-    divisor := 2;
-    prime_flag := 1; // 1 means true, 0 means false
+    var divisor : int64 := 2;
+    var prime_flag : int64 := 1; // 1 means true, 0 means false
 
     while divisor * divisor <= n do
     begin
       // Simulated modulo operation using a while loop
-      temp := n;
+      var temp : int64 := n;
       while temp >= divisor do
       begin
         temp := temp - divisor;

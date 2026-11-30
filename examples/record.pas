@@ -1,16 +1,22 @@
-var printInteger : (integer): void;
+var printInteger : (int64): void;
 
-function sumfields() : integer;
+function sumfields() : int64;
 begin
-    var struct1 : { age : integer, address : { street : integer, house_number : integer } };
+    var struct1 : record
+      age : int64;
+      address : record
+        street : int64;
+        house_number : int64;
+        end;
+    end;
     struct1.age := 20;
     struct1.address.street := 50;
     struct1.address.house_number := 30;
-    var struct2 : { a : boolean, b : integer, c : boolean };
+    var struct2 : record a: boolean; b: int64; c: boolean; end;
     struct2.a := true;
     struct2.b := 50;
     struct2.c := true;
-    var struct3 : { a : double, b : double, c : double };
+    var struct3 : record a: double; b: double; c: double; end;
     struct3.a := 1.0;
     struct3.b := 2.0;
     struct3.c := 3.0;
@@ -22,7 +28,7 @@ begin
 end
 
 begin
-    result := sumfields();
+    var result : int64 := sumfields();
     // Should print "150"
     printInteger(result);
 end

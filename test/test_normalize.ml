@@ -5,13 +5,16 @@ let test_example_1 () =
   let expr =
     Ast.Group
       [
+        Declare ("a", TInteger64);
         Assign (Var "a", Bop (Add, Int 1, Bop (Mul, Int 2, Int 3)));
         If
           ( Bop (And, Bop (Eq, Var "a", Int 1), Bop (Lt, Var "a", Int 5)),
             While
               ( Bop (And, Bop (Eq, Var "a", Int 1), Bop (Lt, Var "a", Int 5)),
                 Assign (Var "a", Bop (Add, Var "a", Int 1)) ),
-            Assign (Var "result", Int 60) );
+            Group
+              [ Declare ("result", TInteger64); Assign (Var "result", Int 60) ]
+          );
       ]
   in
   let _, expr = Check.(check_stmt M.empty M.empty expr) in
@@ -20,7 +23,7 @@ let test_example_1 () =
   let expected =
     let open Normalize.Target in
     let open Normalize.Cfg in
-    let reg = reg TInteger in
+    let reg = reg TInteger64 in
     unfocus
     @@ instruction
          (bop Ast.Mul ~src1:(Const 2) ~src2:(Const 3) ~dest:(reg "tmp0"))
@@ -64,8 +67,8 @@ let test_example_1 () =
 let test_map_first_last () =
   let open Normalize.Target in
   let open Normalize.Cfg in
-  let reg = reg TInteger in
-  let name s = (Ast.TInteger, name s) in
+  let reg = reg TInteger64 in
+  let name s = (Ast.TInteger64, name s) in
   let cfg =
     unfocus
     @@ label (1, "")

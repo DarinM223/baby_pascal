@@ -1,6 +1,6 @@
-var printInteger : (integer): void;
+var printInteger : (int64): void;
 
-function gcd(a : integer, b : integer) : integer;
+function gcd(a : int64, b : int64) : int64;
 begin
   while b > 0 do
   begin
@@ -11,7 +11,7 @@ begin
     end;
 
     // Swap a and b
-    temp := a;
+    var temp : int64 := a;
     a := b;
     b := temp;
   end;

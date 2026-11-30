@@ -1,18 +1,24 @@
 type typ =
-  | TInteger
+  | TInteger64
+  | TInteger32
+  | TInteger16
   | TBoolean
   | TChar
+  | TSingle
   | TDouble
   | TVoid
   | TFunction of typ list * typ option
   | TPointer of typ
   | TRecord of (string * typ) list
-  | TArray of typ * int
+  | TArray of typ * int * int
 [@@deriving eq]
 
 let rec pp_typ fmt = function
-  | TInteger -> Format.fprintf fmt "integer"
+  | TInteger64 -> Format.fprintf fmt "int64"
+  | TInteger32 -> Format.fprintf fmt "int32"
+  | TInteger16 -> Format.fprintf fmt "int16"
   | TBoolean -> Format.fprintf fmt "boolean"
+  | TSingle -> Format.fprintf fmt "single"
   | TDouble -> Format.fprintf fmt "double"
   | TChar -> Format.fprintf fmt "char"
   | TVoid -> Format.fprintf fmt "void"
@@ -24,7 +30,7 @@ let rec pp_typ fmt = function
     Format.fprintf fmt "(%a) -> %a"
       (Format.pp_print_list ~pp_sep:Utils.pp_sep pp_typ)
       args pp_ret ret
-  | TPointer ptr -> Format.fprintf fmt "*%a" pp_typ ptr
+  | TPointer ptr -> Format.fprintf fmt "^%a" pp_typ ptr
   | TRecord fields ->
     let pp_field fmt (name, typ) =
       Format.fprintf fmt "%s: %a" name pp_typ typ
@@ -32,7 +38,8 @@ let rec pp_typ fmt = function
     Format.fprintf fmt "{%a}"
       (Format.pp_print_list ~pp_sep:Utils.pp_sep pp_field)
       fields
-  | TArray (typ, size) -> Format.fprintf fmt "[%d]%a" size pp_typ typ
+  | TArray (typ, min_bound, max_bound) ->
+    Format.fprintf fmt "array[%d..%d] of %a" min_bound max_bound pp_typ typ
 
 type uop = Not [@@deriving eq]
 let pp_uop fmt = function
@@ -143,21 +150,27 @@ type 'a program = {
 [@@deriving show, eq]
 
 let rec alignof = function
-  | TInteger -> 8
+  | TInteger64 -> 8
+  | TInteger32 -> 4
+  | TInteger16 -> 2
   | TBoolean -> 1
   | TChar -> 1
+  | TSingle -> 4
   | TDouble -> 8
   | TVoid -> 0
   | TFunction (_, _) -> failwith "Cannot get alignof function yet"
   | TPointer _ -> 8
   | TRecord fields ->
     List.fold_left (fun acc (_, typ) -> max acc (alignof typ)) 0 fields
-  | TArray (typ, _size) -> alignof typ
+  | TArray (typ, _min, _max) -> alignof typ
 
 let rec sizeof = function
-  | TInteger -> 8
+  | TInteger64 -> 8
+  | TInteger32 -> 4
+  | TInteger16 -> 2
   | TBoolean -> 1
   | TChar -> 1
+  | TSingle -> 4
   | TDouble -> 8
   | TVoid -> 0
   | TFunction (_, _) -> failwith "Cannot get sizeof function yet"
@@ -180,7 +193,7 @@ let rec sizeof = function
         if remainder = 0 then offset else offset + max_align - remainder
     in
     go 0 0 fields
-  | TArray (typ, size) -> sizeof typ * size
+  | TArray (typ, min_bound, max_bound) -> sizeof typ * (max_bound - min_bound)
 
 let offsetof field fields =
   let rec go offset = function
@@ -196,3 +209,34 @@ let offsetof field fields =
     | [] -> None
   in
   go 0 fields
+
+(* Used by parser.mly for resolving aliases *)
+module SymbolTable = struct
+  type 'a t = {
+    tbl : (string, 'a) Hashtbl.t;
+    mutable scopes : string list list;
+  }
+
+  let create size =
+    { tbl = Hashtbl.create size; scopes = [ [] ] (* Start with global scope *) }
+
+  let enter_scope st = st.scopes <- [] :: st.scopes
+
+  let add st name value =
+    match st.scopes with
+    | current :: rest ->
+      Hashtbl.add st.tbl name value;
+      st.scopes <- (name :: current) :: rest
+    | [] -> failwith "No active scope"
+
+  let exit_scope st =
+    match st.scopes with
+    | current :: rest ->
+      List.iter (Hashtbl.remove st.tbl) current;
+      st.scopes <- rest
+    | [] -> failwith "Cannot exit global scope"
+
+  let find st name = Hashtbl.find st.tbl name
+  let find_opt st name = Hashtbl.find_opt st.tbl name
+end
+let alias_table : typ SymbolTable.t = SymbolTable.create 100
