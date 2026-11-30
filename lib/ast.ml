@@ -84,6 +84,7 @@ struct
     | Double of float
     | Char of char
     | Var of string
+    | Global of string
     | String of string
     | Array of expr * int
     | Uop of uop * expr

@@ -1,4 +1,4 @@
-var printDouble : (double): void;
+extern var printDouble : (double): void;
 
 function gcd(a : double, b : double) : double;
 begin

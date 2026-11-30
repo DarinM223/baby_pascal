@@ -179,6 +179,7 @@ let normalize (module Fresh : Fresh) (globals : Ast.global_def list)
       let id = Name.label (snd (fresh typ)) in
       globals := { id; typ; value = Initialized (ConstString s) } :: !globals;
       k (Target.Label (typ, (-1, id), []))
+    | Global v -> k (Target.Label (fst exp, (-1, v), []))
     | Var v -> k (Target.reg (fst exp) v)
     | Uop (uop, e) ->
       let* e = go_expr e in

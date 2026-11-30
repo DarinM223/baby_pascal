@@ -1,7 +1,7 @@
-var printInteger : (int64): void;
-var printDouble : (double): void;
-var printChar : (char): void;
-var printString : (^char): void;
+extern var printInteger : (int64): void;
+extern var printDouble : (double): void;
+extern var printChar : (char): void;
+extern var printString : (^char): void;
 
 type
   TStruct1 = record

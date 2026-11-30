@@ -26,20 +26,20 @@ type
     y: single;
   end;
 
-var printChar : (char): void;
-var printInteger : (int32): void;
-var printSingle : (single): void;
-var printString : (^char): void;
-var InitWindow : (int64, int64, ^char): void;
-var CloseWindow : (): void;
-var SetTargetFPS : (int64): void;
-var WindowShouldClose : (): boolean;
-var BeginDrawing : (): void;
-var EndDrawing : (): void;
-var ClearBackground : (TColor): void;
-var DrawText : (^char, int64, int64, int64, TColor): void;
-var LoadTexture : (^char): TTexture;
-var DrawTexturePro : (TTexture, TRectangle, TRectangle, TVector2, single, TColor): void;
+extern var printChar : (char): void;
+extern var printInteger : (int32): void;
+extern var printSingle : (single): void;
+extern var printString : (^char): void;
+extern var InitWindow : (int64, int64, ^char): void;
+extern var CloseWindow : (): void;
+extern var SetTargetFPS : (int64): void;
+extern var WindowShouldClose : (): boolean;
+extern var BeginDrawing : (): void;
+extern var EndDrawing : (): void;
+extern var ClearBackground : (TColor): void;
+extern var DrawText : (^char, int64, int64, int64, TColor): void;
+extern var LoadTexture : (^char): TTexture;
+extern var DrawTexturePro : (TTexture, TRectangle, TRectangle, TVector2, single, TColor): void;
 
 procedure printTexture(texture: TTexture);
 begin
@@ -69,9 +69,15 @@ begin
   printChar('\n');
 end
 
+var RAYWHITE : TColor;
+var LIGHTGRAY : TColor;
+var playerSprite : TTexture;
+
+procedure DrawGame();
 begin
-  var RAYWHITE : TColor;
-  var LIGHTGRAY : TColor;
+end
+
+begin
   RAYWHITE.r := '\xF5';
   RAYWHITE.g := '\xF5';
   RAYWHITE.b := '\xF5';
@@ -86,7 +92,7 @@ begin
   InitWindow(width, height, @"raylib window");
   SetTargetFPS(60);
 
-  var playerSprite : TTexture := LoadTexture(@"sprite.png");
+  playerSprite := LoadTexture(@"sprite.png");
   printTexture(playerSprite);
 
   var playerSourceRect : TRectangle;
@@ -108,9 +114,9 @@ begin
 
   while not WindowShouldClose() do
   begin
+
     BeginDrawing();
       ClearBackground(RAYWHITE);
-      DrawText(@"Congrats! You created your first window!", 190, 200, 20, LIGHTGRAY);
       DrawTexturePro(playerSprite, playerSourceRect, playerDestRect, origin, 0.0, RAYWHITE);
     EndDrawing();
   end;

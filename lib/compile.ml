@@ -106,11 +106,24 @@ let write_global out { Ast.id; typ; value } =
       match typ with
       | TDouble -> ".double"
       | TSingle -> ".float"
-      | _ -> failwith "write_global: invalid type for constant double"
+      | typ ->
+        failwith
+        @@ Format.asprintf "write_global: invalid type %a for constant double"
+             Ast.pp_typ typ
     in
     Format.fprintf out ".data\n%s: %s %f\n" id typ_str f
   | Ast.Initialized (ConstInt i) ->
-    Format.fprintf out ".data\n%s: .quad %d\n" id i
+    let typ_str =
+      match typ with
+      | TInteger64 -> ".quad"
+      | TInteger32 -> ".int"
+      | TInteger16 -> ".short"
+      | typ ->
+        failwith
+        @@ Format.asprintf "write_global: invalid type %a for constant integer"
+             Ast.pp_typ typ
+    in
+    Format.fprintf out ".data\n%s: %s %d\n" id typ_str i
   | Ast.Initialized (ConstString s) ->
     Format.fprintf out ".data\n%s: .asciz \"%s\"\n" id (String.escaped s)
   | Ast.Initialized (ConstArray _a) ->

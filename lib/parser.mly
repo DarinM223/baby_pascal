@@ -2,7 +2,7 @@
 %token PLUS MINUS TIMES DIV NOT AND OR LT LE GT GE
 %token VAR TYPE
 %token TRUE FALSE
-%token FUNCTION PROCEDURE BEGIN END IF THEN ELSE WHILE DO ALLOCA OF
+%token FUNCTION PROCEDURE BEGIN END IF THEN ELSE WHILE DO ALLOCA OF EXTERN
 %token INT64 INT32 INT16 BOOLEAN VOID SINGLE DOUBLE CHAR ARRAY
 %token<string> IDENT
 %token<string> STRING
@@ -46,8 +46,10 @@ typ_binding:
 | id = IDENT EQUALS ty = typ {Ast.(SymbolTable.add alias_table id ty)}
 
 global:
-| VAR r = nonempty_list(terminated(binding, SEMI))
+| EXTERN VAR r = nonempty_list(terminated(binding, SEMI))
   {List.concat_map (List.map (fun (id, typ) -> { Ast.id; typ; value = Ast.External })) r}
+| VAR r = nonempty_list(terminated(binding, SEMI))
+  {List.concat_map (List.map (fun (id, typ) -> { Ast.id; typ; value = Ast.Uninitialized })) r}
 
 binding:
 | r = separated_pair(separated_nonempty_list(COMMA, IDENT), COLON, typ)

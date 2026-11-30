@@ -1,5 +1,5 @@
-var printChar : (char): void;
-var printString : (^char): void;
+extern var printChar : (char): void;
+extern var printString : (^char): void;
 
 begin
     printString(@"hello\n");

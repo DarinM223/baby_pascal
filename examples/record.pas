@@ -1,4 +1,4 @@
-var printInteger : (int64): void;
+extern var printInteger : (int64): void;
 
 function sumfields() : int64;
 begin

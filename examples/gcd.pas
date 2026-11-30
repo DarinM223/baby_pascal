@@ -1,4 +1,4 @@
-var printInteger : (int64): void;
+extern var printInteger : (int64): void;
 
 function gcd(a : int64, b : int64) : int64;
 begin

@@ -404,7 +404,7 @@ let%expect_test "Add with memory operands gets lowered into loads" =
             ~defs:[ Reg (Physical Arm.Regs.x0) ]
             ~uses:
               [
-                StackSlot { relative_to_base = true; offset = 10 };
+                StackSlot { relative_to_base = true; offset = (fun _ -> 10) };
                 MemAddr
                   {
                     base = Physical Arm.Regs.x1;
