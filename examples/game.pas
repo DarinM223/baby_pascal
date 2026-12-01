@@ -114,7 +114,6 @@ begin
 
   while not WindowShouldClose() do
   begin
-
     BeginDrawing();
       ClearBackground(RAYWHITE);
       DrawTexturePro(playerSprite, playerSourceRect, playerDestRect, origin, 0.0, RAYWHITE);

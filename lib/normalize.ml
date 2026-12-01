@@ -118,6 +118,7 @@ module Target = struct
 
   let is_side_effectful = function
     | Call _ | Return _ | Alloca _ | Load _ | Store _ -> true
+    | Assign (lab, _) when Option.is_some (destruct_label lab) -> true
     | _ -> false
 end
 

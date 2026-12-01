@@ -131,11 +131,11 @@ module Select = struct
            None instr
     | Const _ -> Ast.TInteger64
 
+  let reg_class_of_type = function
+    | Ast.TDouble | TSingle -> Target.Float
+    | _ -> Target.Int
+
   let rec reg_class_of_operand : Undag.Target.operand -> Target.reg_class =
-    let reg_class_of_type = function
-      | Ast.TDouble | TSingle -> Target.Float
-      | _ -> Target.Int
-    in
     function
     | Undag.Target.Reg (typ, _) -> reg_class_of_type typ
     | Label (typ, _, _) -> reg_class_of_type typ
@@ -285,6 +285,14 @@ module Select = struct
       @> rest
     else rest
 
+  let load_label_or_reg (state : State.t) = function
+    | Target.Reg reg -> (Fun.id, reg)
+    | Target.Label _ as op ->
+      let reg = state.fresh_vreg Int 8 in
+      ( (fun rest -> Target.instr "leaq" ~defs:[ Reg reg ] ~uses:[ op ] @> rest),
+        reg )
+    | _ -> failwith "load_label_or_reg: expected register or label"
+
   let rec select ({ State.fresh_vreg; mapping; _ } as state)
       (instruction : Undag.Target.instr) (k : Target.operand -> Cfg.tail) :
       Cfg.tail =
@@ -320,7 +328,19 @@ module Select = struct
       go [] l k
     in
     match instruction with
-    | Undag.Target.Assign (dest, (Label (Ast.TArray _, _, _) as src)) ->
+    | Undag.Target.Assign
+        ((Label (((Ast.TArray _ | TRecord _) as typ), _, _) as dest), src) ->
+      let open Target in
+      let* dest = translate_operand dest in
+      let* src = translate_operand src in
+      let build_dest, dest' = load_label_or_reg state dest in
+      let build_src, src = load_label_or_reg state src in
+      build_dest @@ build_src
+      @@ copy_value ~size:(Ast.sizeof typ) ~dest:dest' ~src ~mk_tmp:(fun () ->
+          state.fresh_vreg Int 8)
+      @@ k dest
+    | Undag.Target.Assign
+        (dest, (Label ((Ast.TArray _ | TRecord _), _, _) as src)) ->
       let open Target in
       let dest_class = reg_class_of_operand dest in
       let dest = assign_vreg dest_class dest in
@@ -556,18 +576,14 @@ module Select = struct
       let dest_width = width_of_operand dest in
       let dest = assign_vreg dest_class dest in
       let* f = translate_operand f in
-      let f_typ, f_width, f =
-        match f with
-        | Label (typ, width, l, []) -> (typ, width, l)
-        | _ -> failwith "call: expected function to be label"
-      in
       let frame_offset = ref 0 in
       let rec build_args ~int_dests ~int_args ~float_dests ~float_args
           ~int_param_idx ~float_param_idx k = function
         | (arg, arg') :: args ->
           let width = width_of_operand arg in
           begin match arg with
-          | Undag.Target.Reg ((Ast.TRecord fields as typ), _) ->
+          | Undag.Target.Reg ((Ast.TRecord fields as typ), _)
+          | Undag.Target.Label ((Ast.TRecord fields as typ), _, _) ->
             let handle_memory () =
               (* allocate the struct on the stack, copy the data over,
                  and then pass in a pointer to the data using the
@@ -581,13 +597,10 @@ module Select = struct
               in
               let slot_ptr = state.fresh_vreg Int 8 in
               let mk_tmp () = state.fresh_vreg Int 8 in
-              let arg_reg =
-                match arg' with
-                | Target.Reg reg -> reg
-                | _ -> failwith "expected struct arg to reside in a register"
-              in
               let k tail =
-                instr "leaq" ~defs:[ Reg slot_ptr ] ~uses:[ slot ]
+                let build_arg_reg, arg_reg = load_label_or_reg state arg' in
+                build_arg_reg
+                @@ instr "leaq" ~defs:[ Reg slot_ptr ] ~uses:[ slot ]
                 @> copy_value ~size:typ_size ~dest:slot_ptr ~src:arg_reg ~mk_tmp
                 @@ k tail
               in
@@ -596,29 +609,23 @@ module Select = struct
             in
             let handle_regs int_param_idx float_param_idx regs =
               (* reg <- offset(arg') where offset starts at 0 and increments by 8 *)
-              let arg_reg =
-                match arg' with
-                | Target.Reg reg -> reg
-                | _ -> failwith "expected struct arg to reside in a register"
-              in
+              let build_arg_reg, arg_reg = load_label_or_reg state arg' in
               let k tail =
                 let rec go offset = function
                   | reg :: regs ->
-                    G.Tail
-                      ( G.Instruction
-                          (Target.mov ~dest:reg
-                             ~src:
-                               (MemAddr
-                                  {
-                                    base = Some arg_reg;
-                                    index = arg_reg;
-                                    scale = 0;
-                                    displacement = offset;
-                                  })),
-                        go (offset + 8) regs )
+                    Target.mov ~dest:reg
+                      ~src:
+                        (MemAddr
+                           {
+                             base = Some arg_reg;
+                             index = arg_reg;
+                             scale = 0;
+                             displacement = offset;
+                           })
+                    @> go (offset + 8) regs
                   | [] -> k tail
                 in
-                go 0 regs
+                build_arg_reg (go 0 regs)
               in
               build_args ~int_dests ~int_args ~float_dests ~float_args
                 ~int_param_idx ~float_param_idx k args
@@ -745,7 +752,7 @@ module Select = struct
       let rax = find_reg Regs.rax in
       let xmm0 = find_reg Regs.xmm0 in
       let call =
-        instr "call" ~defs:[] ~uses:[ Label (f_typ, f_width, f, []) ]
+        instr "call" ~defs:[] ~uses:[ f ]
         |> Target.modify_uses (fun ~uses ~num_hidden ->
             ( int_dests @ float_dests @ uses,
               num_hidden + List.length int_dests + List.length float_dests ))

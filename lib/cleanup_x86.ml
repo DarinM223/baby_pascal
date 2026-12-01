@@ -36,7 +36,7 @@ let cleanup (state : Select_x86.State.t) (tmp_int : Target.physical_reg)
     | MemAddr { base; index; _ } ->
       Option.iter record_reg base;
       record_reg index
-    | Label (_, _, _, args) -> List.iter record_operand args
+    | Label { args; _ } -> List.iter record_operand args
     | _ -> ()
   in
   let restore tail =
@@ -105,7 +105,7 @@ let cleanup (state : Select_x86.State.t) (tmp_int : Target.physical_reg)
   in
   (* convert jump arguments that are immediates to moves *)
   let lower_jump_label ls f = function
-    | X86.Target.Label (clz, w, l', args)
+    | X86.Target.Label ({ label = l'; args; _ } as label)
       when List.exists (fun l -> X86.Target.equal_label l' l) ls ->
       let phis =
         match X86.Cfg.(firstt (fst (fst (focus (idd (Some l')) cfg)))) with
@@ -115,18 +115,18 @@ let cleanup (state : Select_x86.State.t) (tmp_int : Target.physical_reg)
       let tail =
         List.fold_left lower_immediate_jump f (Utils.combine_drop args phis)
       in
-      (tail, X86.Target.Label (clz, w, l', args))
+      (tail, X86.Target.Label label)
     | op -> (f, op)
   in
   let reg_class_of_operand = function
     | Target.Imm _ -> Target.Int
     | Reg reg -> Target.Reg.reg_class reg
-    | Label (clz, _, _, _) -> clz
+    | Label { typ; _ } -> Select_x86.Select.reg_class_of_type typ
     | _ -> Int
   in
   let width_of_operand = function
     | Target.Reg reg -> Target.Reg.width reg
-    | Target.Label (_, width, _, _) -> width
+    | Target.Label { typ; _ } -> width_of_typ typ
     | _ -> 8
   in
   let tmp op =
@@ -179,15 +179,12 @@ let cleanup (state : Select_x86.State.t) (tmp_int : Target.physical_reg)
         (* lower cmp instructions into cmp + j* *)
       | Cfg.Last
           (CBranch
-             ( ({
-                  instr;
-                  uses = Label (Float, _, _, _) :: _ :: first_use :: uses;
-                  defs;
-                  _;
-                } as i),
+             ( ({ instr; uses = l :: _ :: first_use :: uses; defs; _ } as i),
                l1,
                l2 ))
-        when List.exists (fun (_, i) -> i = instr) Target.float_cond_mapping ->
+        when reg_class_of_operand l = Float
+             && List.exists (fun (_, i) -> i = instr) Target.float_cond_mapping
+        ->
         List.iter record_operand (first_use :: uses);
         List.iter record_operand defs;
         let tail, _ = Target.fold_uses (lower_jump_label [ l1; l2 ]) Fun.id i in
@@ -197,7 +194,8 @@ let cleanup (state : Select_x86.State.t) (tmp_int : Target.physical_reg)
         @> Target.instr
              (Target.float_width "ucomi" (width_of_operand first_use))
              ~defs:[ tmp ] ~uses
-        @> Target.instr instr ~defs:[] ~uses:[ Label (Float, 8, l1, []) ]
+        @> Target.instr instr ~defs:[]
+             ~uses:[ Label { typ = TDouble; label = l1; args = [] } ]
         @> Cfg.Last (Branch (Target.goto l2 [], l2))
       | Cfg.Last
           (CBranch
@@ -214,7 +212,8 @@ let cleanup (state : Select_x86.State.t) (tmp_int : Target.physical_reg)
         @> Target.instr
              (Target.int_width "cmp" (width_of_operand first_use))
              ~defs:[ tmp ] ~uses
-        @> Target.instr instr ~defs:[] ~uses:[ Label (Int, 8, l1, []) ]
+        @> Target.instr instr ~defs:[]
+             ~uses:[ Label { typ = TInteger64; label = l1; args = [] } ]
         @> Cfg.Last (Branch (Target.goto l2 [], l2))
       | Cfg.Last (CBranch _) as tail ->
         failwith
