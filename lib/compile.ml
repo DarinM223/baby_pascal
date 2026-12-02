@@ -102,6 +102,7 @@ let write_global out { Ast.id; typ; value } =
     Format.fprintf out ".bss\n.lcomm %s, %d\n" id (Ast.sizeof typ)
   (* write in .data *)
   | Ast.Initialized (ConstDouble f) ->
+    let alignment = Ast.alignof typ in
     let typ_str =
       match typ with
       | TDouble -> ".double"
@@ -111,7 +112,7 @@ let write_global out { Ast.id; typ; value } =
         @@ Format.asprintf "write_global: invalid type %a for constant double"
              Ast.pp_typ typ
     in
-    Format.fprintf out ".data\n%s: %s %f\n" id typ_str f
+    Format.fprintf out ".balign %d\n.data\n%s: %s %f\n" alignment id typ_str f
   | Ast.Initialized (ConstInt i) ->
     let typ_str =
       match typ with

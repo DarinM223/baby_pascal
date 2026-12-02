@@ -444,7 +444,8 @@ module Target = struct
     in
     let width =
       match (get_width dest, get_width src) with
-      | Some width, _ | None, Some width -> width
+      | None, Some width -> width
+      | Some width, _ -> width
       | None, None -> 8
     in
     match destruct_label src with

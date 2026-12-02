@@ -224,6 +224,19 @@ module Select = struct
         (Target.reuse_op tmp dest :: defs, num_hidden))
   let ( @> ) i t = Cfg.Tail (Instruction i, t)
 
+  let store_value ~dest_typ ~dest ~src ~offset =
+    let dest_width, dest_reg_class =
+      match dest_typ with
+      | Ast.TPointer typ | TArray (typ, _, _) ->
+        (width_of_typ typ, reg_class_of_type typ)
+      | typ -> (width_of_typ typ, reg_class_of_type typ)
+    in
+    let dest =
+      Target.MemAddr
+        { base = Some dest; displacement = offset; scale = 0; index = dest }
+    in
+    Target.mov_with ~width:dest_width ~reg_class:dest_reg_class ~dest ~src
+
   let copy_value ~size ~dest ~src ~mk_tmp rest =
     let copy width offset rest =
       let tmp = Target.Reg (Target.Reg.lower_to_width width (mk_tmp ())) in
@@ -291,7 +304,10 @@ module Select = struct
       let reg = state.fresh_vreg Int 8 in
       ( (fun rest -> Target.instr "leaq" ~defs:[ Reg reg ] ~uses:[ op ] @> rest),
         reg )
-    | _ -> failwith "load_label_or_reg: expected register or label"
+    | op ->
+      failwith
+      @@ Format.asprintf "load_label_or_reg: expected register or label, got %a"
+           Target.pp_operand op
 
   let rec select ({ State.fresh_vreg; mapping; _ } as state)
       (instruction : Undag.Target.instr) (k : Target.operand -> Cfg.tail) :
@@ -328,17 +344,23 @@ module Select = struct
       go [] l k
     in
     match instruction with
-    | Undag.Target.Assign
-        ((Label (((Ast.TArray _ | TRecord _) as typ), _, _) as dest), src) ->
+    | Undag.Target.Assign ((Label (typ, _, _) as dest), src) ->
       let open Target in
+      let dest_typ = typ_of_operand dest in
       let* dest = translate_operand dest in
+      let src_typ = typ_of_operand src in
       let* src = translate_operand src in
       let build_dest, dest' = load_label_or_reg state dest in
-      let build_src, src = load_label_or_reg state src in
-      build_dest @@ build_src
-      @@ copy_value ~size:(Ast.sizeof typ) ~dest:dest' ~src ~mk_tmp:(fun () ->
-          state.fresh_vreg Int 8)
-      @@ k dest
+      begin match src_typ with
+      | Ast.TArray _ | TRecord _ ->
+        let build_src, src = load_label_or_reg state src in
+        build_dest @@ build_src
+        @@ copy_value ~size:(Ast.sizeof typ) ~dest:dest' ~src ~mk_tmp:(fun () ->
+            state.fresh_vreg Int 8)
+        @@ k dest
+      | _ ->
+        build_dest @@ store_value ~dest_typ ~dest:dest' ~src ~offset:0 @> k dest
+      end
     | Undag.Target.Assign
         (dest, (Label ((Ast.TArray _ | TRecord _), _, _) as src)) ->
       let open Target in
@@ -914,26 +936,11 @@ module Select = struct
       end
     | Undag.Target.Store (dest, value) ->
       let dest_typ = typ_of_operand dest in
-      let dest_width =
-        match dest_typ with
-        | Ast.TPointer typ | TArray (typ, _, _) -> width_of_typ typ
-        | typ ->
-          failwith
-          @@ Format.asprintf "Invalid store with destination type %a" Ast.pp_typ
-               typ
-      in
-      let dest_reg_class = reg_class_of_operand dest in
       let* dest = translate_operand dest in
       let* value = translate_operand value in
       begin match dest with
       | Reg reg ->
-        let dest =
-          Target.MemAddr
-            { base = Some reg; displacement = 0; scale = 0; index = reg }
-        in
-        Target.mov_with ~reg_class:dest_reg_class ~width:dest_width ~dest
-          ~src:value
-        @> k (Imm 0)
+        store_value ~dest_typ ~dest:reg ~src:value ~offset:0 @> k (Imm 0)
       | _ ->
         failwith "Select_X86: expected destination of store to be a register"
       end

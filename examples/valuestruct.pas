@@ -1,5 +1,6 @@
 extern var printInteger : (int64): void;
 extern var printDouble : (double): void;
+extern var printSingle : (single): void;
 extern var printChar : (char): void;
 extern var printString : (^char): void;
 
@@ -13,6 +14,25 @@ type
     b : double;
     c : int64;
     d : double;
+  end;
+  TColor = record
+    r: char;
+    g: char;
+    b: char;
+    a: char;
+  end;
+  TTexture = record
+    id: int32;
+    width: int32;
+    height: int32;
+    mipmaps: int32;
+    format: int32;
+  end;
+  TRectangle = record
+    x: single;
+    y: single;
+    width: single;
+    height: single;
   end;
 
 procedure printStruct1(struct1 : TStruct1);
@@ -100,10 +120,66 @@ begin
   printDouble (struct6.e);
 end
 
+procedure printTexture(texture: TTexture);
+begin
+  printString(@"Texture id: ");
+  printInteger(texture.id);
+  printString(@" width: ");
+  printInteger(texture.width);
+  printString(@" height: ");
+  printInteger(texture.height);
+  printString(@" mipmaps: ");
+  printInteger(texture.mipmaps);
+  printString(@" format: ");
+  printInteger(texture.format);
+  printChar('\n');
+end
+
+procedure printRectangle(rect: TRectangle);
+begin
+  printString(@"Rectangle x: ");
+  printSingle(rect.x);
+  printString(@" y: ");
+  printSingle(rect.y);
+  printString(@" width: ");
+  printSingle(rect.width);
+  printString(@" height: ");
+  printSingle(rect.height);
+  printChar('\n');
+end
+
+function LoadTexture(path: ^char): TTexture;
+begin
+  var texture : TTexture;
+  texture.id := 1;
+  texture.width := 2;
+  texture.height := 3;
+  texture.mipmaps := 4;
+  texture.format := 5;
+  LoadTexture := texture;
+end
+
+var
+  RAYWHITE : TColor;
+  playerSprite : TTexture;
+  playerRect : TRectangle;
+  width : int64;
+  height : int64;
+
+procedure updatePlayer();
+begin
+  playerRect.x := playerRect.x + 10.0;
+end
+
 // Result should be: "23.00000012.00000045.00000067.00000034.00000056.000000abcdefghijk7.000000"
 // Tests that modifyStruct* doesn't modify the underlying struct because its passed by value
 // for both register and stack passing.
 begin
+  RAYWHITE.r := '\xF5';
+  RAYWHITE.g := '\xF5';
+  RAYWHITE.b := '\xF5';
+  RAYWHITE.a := '\xFF';
+
   // Struct is 16 bytes so should be passed into an int64 and a double
   // calling convention register.
   var struct1 : TStruct1;
@@ -157,4 +233,19 @@ begin
   struct6.e := 4.0;
   printStruct6(struct6);
   printChar('\n');
+
+  playerSprite := LoadTexture(@"sprite.png");
+  printTexture(playerSprite);
+  width := 800;
+  height := 450;
+  printInteger(width);
+  printChar('\n');
+  printInteger(height);
+  printChar('\n');
+  playerRect.x := 190.0;
+  playerRect.y := 200.0;
+  playerRect.width := 178.0;
+  playerRect.height := 288.0;
+  updatePlayer();
+  printRectangle(playerRect);
 end

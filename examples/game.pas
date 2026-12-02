@@ -69,12 +69,30 @@ begin
   printChar('\n');
 end
 
-var RAYWHITE : TColor;
-var LIGHTGRAY : TColor;
-var playerSprite : TTexture;
+var
+  RAYWHITE : TColor;
+  LIGHTGRAY : TColor;
+  playerSprite : TTexture;
+  playerSpriteRect : TRectangle;
+  playerRect : TRectangle;
+  width : int64;
+  height : int64;
+
+procedure UpdateGame();
+begin
+  playerRect.x := playerRect.x + 10.0;
+end
 
 procedure DrawGame();
 begin
+  var origin: TVector2;
+  origin.x := 0.0;
+  origin.y := 0.0;
+
+  BeginDrawing();
+    ClearBackground(RAYWHITE);
+    DrawTexturePro(playerSprite, playerSpriteRect, playerRect, origin, 0.0, RAYWHITE);
+  EndDrawing();
 end
 
 begin
@@ -86,38 +104,30 @@ begin
   LIGHTGRAY.g := '\xC8';
   LIGHTGRAY.b := '\xC8';
   LIGHTGRAY.a := '\xFF';
+  width := 800;
+  height := 450;
 
-  var width : int64 := 800;
-  var height : int64 := 450;
+  playerSpriteRect.x := 0.0;
+  playerSpriteRect.y := 0.0;
+  playerSpriteRect.width := 178.0;
+  playerSpriteRect.height := 288.0;
+  printRectangle(playerSpriteRect);
+
+  playerRect := playerSpriteRect;
+  playerRect.x := 190.0;
+  playerRect.y := 200.0;
+  printRectangle(playerRect);
+
   InitWindow(width, height, @"raylib window");
   SetTargetFPS(60);
 
   playerSprite := LoadTexture(@"sprite.png");
   printTexture(playerSprite);
 
-  var playerSourceRect : TRectangle;
-  playerSourceRect.x := 0.0;
-  playerSourceRect.y := 0.0;
-  playerSourceRect.width := 178.0;
-  playerSourceRect.height := 288.0;
-  printRectangle(playerSourceRect);
-  var playerDestRect : TRectangle;
-  playerDestRect.x := 190.0;
-  playerDestRect.y := 200.0;
-  playerDestRect.width := 178.0;
-  playerDestRect.height := 288.0;
-  printRectangle(playerDestRect);
-
-  var origin: TVector2;
-  origin.x := 0.0;
-  origin.y := 0.0;
-
   while not WindowShouldClose() do
   begin
-    BeginDrawing();
-      ClearBackground(RAYWHITE);
-      DrawTexturePro(playerSprite, playerSourceRect, playerDestRect, origin, 0.0, RAYWHITE);
-    EndDrawing();
+    UpdateGame();
+    DrawGame();
   end;
   CloseWindow();
 end
