@@ -429,7 +429,7 @@ let%expect_test "Add with memory operands gets lowered into loads" =
   [%expect
     {|
     stp x29, x30, [sp, -16]!
-    ldr x10, [sp, 10]
+    ldr x10, [fp, 10]
     ldr x11, [x1, 8]
     add x0, x10, x11
     ldp x29, x30, [sp], #16
