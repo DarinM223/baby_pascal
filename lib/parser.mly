@@ -2,7 +2,7 @@
 %token PLUS MINUS TIMES DIV NOT AND OR LT LE GT GE
 %token VAR TYPE
 %token TRUE FALSE
-%token FUNCTION PROCEDURE BEGIN END IF THEN ELSE WHILE DO ALLOCA OF EXTERN
+%token FUNCTION PROCEDURE BEGIN END IF THEN ELSE WHILE DO ALLOCA OF EXTERN CAST
 %token INT64 INT32 INT16 BOOLEAN VOID SINGLE DOUBLE CHAR ARRAY
 %token<string> IDENT
 %token<string> STRING
@@ -129,6 +129,7 @@ rvalue:
 | e = expr {`Exp e}
 
 expr:
+| CAST LPAREN t = typ COMMA e = expr RPAREN {Ast.Cast(t, e)}
 | LPAREN e = expr RPAREN {e}
 | ATSIGN e = expr {Ast.Addrof e}
 | e = expr EXPONENT {Ast.Deref e}

@@ -79,7 +79,7 @@ let setup_register_shuffle ~(regs : X86.Target.reg array)
   in
   let idx phys = find_reg_index regs (X86.Target.Physical phys) in
   let set_reg idx = function
-    | X86.Target.Virtual vreg -> vreg.reg <- regs.(idx)
+    | X86.Target.Virtual vreg -> vreg.reg := regs.(idx)
     | _ -> failwith "Register not virtual"
   in
   let next_vreg =
@@ -124,7 +124,7 @@ let setup_register_shuffle ~(regs : X86.Target.reg array)
   List.iter (fun t -> CCVector.push srcs (setup_occupied t)) uses;
   List.iter (fun t -> CCVector.push dests (setup_constrained t)) defs;
   let old_vregs =
-    Array.init (Array.length vregs) (fun i -> (get_vreg vregs.(i)).reg)
+    Array.init (Array.length vregs) (fun i -> !((get_vreg vregs.(i)).reg))
   in
   let to_operands l =
     List.map (fun r -> X86.Target.Reg r) (CCVector.to_list l)
@@ -145,7 +145,8 @@ let setup_register_shuffle ~(regs : X86.Target.reg array)
   let clobbered =
     List.fold_left
       (fun acc -> function
-        | X86.Target.Reg (Virtual { reg_constr = UsePhysical phys; _ } as reg)
+        | X86.Target.Reg
+            (Virtual { reg_constr = { contents = UsePhysical phys }; _ } as reg)
           ->
           X86.Target.RegMap.add (Physical phys) reg acc
         | _ -> acc)
@@ -153,7 +154,7 @@ let setup_register_shuffle ~(regs : X86.Target.reg array)
       (CCList.drop (List.length srcs) dests)
   in
   let id = X86.Target.index in
-  let reg vreg = (get_vreg vreg).reg in
+  let reg vreg = !((get_vreg vreg).reg) in
   let live_through_clobbered vreg =
     try
       let clobbered = X86.Target.RegMap.find (reg vreg) clobbered in
@@ -163,7 +164,8 @@ let setup_register_shuffle ~(regs : X86.Target.reg array)
   let live_through_dest vreg =
     try
       let get_reg_constr = function
-        | X86.Target.Reg (Virtual { reg_constr = UsePhysical phys; _ }) ->
+        | X86.Target.Reg
+            (Virtual { reg_constr = { contents = UsePhysical phys }; _ }) ->
           Some (X86.Target.Physical phys)
         | _ -> None
       in
@@ -244,7 +246,8 @@ let test_pcopy_instr ~regs head =
         instr
         |> X86.Target.map_uses X86.Target.to_colored
         |> X86.Target.map_defs (function
-          | X86.Target.Reg (Virtual { reg_constr = UsePhysical phys; _ }) ->
+          | X86.Target.Reg
+              (Virtual { reg_constr = { contents = UsePhysical phys }; _ }) ->
             Reg regs.(find_reg_index regs (Physical phys))
           | op -> op)
       in
@@ -320,11 +323,11 @@ let check_result_state ~extra_curr_live ~uses ~defs ~extra_clobbered_regs
           through"
          vreg'.id X86.Target.pp_reg
          old_vregs.(vreg'.id - X86.Regs.start_virtual_counter - 1)
-         X86.Target.pp_reg vreg'.reg)
+         X86.Target.pp_reg !(vreg'.reg))
       (X86.Target.RegMap.find
          old_vregs.(vreg'.id - X86.Regs.start_virtual_counter - 1)
          init_state)
-      (X86.Target.RegMap.find vreg'.reg result_state)
+      (X86.Target.RegMap.find !(vreg'.reg) result_state)
   in
   List.iter check_live_through (List.map (fun i -> vregs.(i)) live_throughs)
 

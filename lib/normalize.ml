@@ -269,6 +269,15 @@ let normalize (module Fresh : Fresh) (globals : Ast.global_def list)
       failwith
       @@ Format.asprintf "normalize: invalid record field %s on %a" field
            Ast.Typed.pp_expr record
+    | Cast (typ, expr) ->
+      let* src = go_expr expr in
+      let src =
+        match src with
+        | Target.Reg (_typ, r) -> Target.Reg (typ, r)
+        | Target.Label (_typ, l, args) -> Label (typ, l, args)
+        | Target.Const c -> Const c
+      in
+      k src
   and short_circuit t f = function
     | _, Ast.Typed.Bool b -> Cfg.branch (if b then t else f)
     | _, Uop (Ast.Not, e) -> short_circuit f t e

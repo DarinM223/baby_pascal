@@ -5,18 +5,39 @@ let test_print () =
   let open X86 in
   let open Target in
   let new_reg vreg =
-    let rec reg = Virtual { vreg with reg } in
+    let rec reg = Virtual { vreg with reg = ref reg } in
     reg
   in
   let reg = Tombstone in
   let v1 =
-    new_reg { id = 1; reg_class = Int; width = 8; reg_constr = Any; reg }
+    new_reg
+      {
+        id = 1;
+        reg_class = Int;
+        width = 8;
+        reg_constr = ref Any;
+        reg = ref reg;
+      }
   in
   let v2 =
-    new_reg { id = 2; reg_class = Int; width = 8; reg_constr = Any; reg }
+    new_reg
+      {
+        id = 2;
+        reg_class = Int;
+        width = 8;
+        reg_constr = ref Any;
+        reg = ref reg;
+      }
   in
   let v3 =
-    new_reg { id = 3; reg_class = Int; width = 8; reg_constr = Any; reg }
+    new_reg
+      {
+        id = 3;
+        reg_class = Int;
+        width = 8;
+        reg_constr = ref Any;
+        reg = ref reg;
+      }
   in
   let instr =
     instr "addq"
@@ -25,13 +46,34 @@ let test_print () =
   in
   (check string) "add" "addq %3(reuse=%1), %1any, %2(%rax)" (show_instr instr);
   let v1 =
-    new_reg { id = 1; reg_class = Float; width = 8; reg_constr = OnStack; reg }
+    new_reg
+      {
+        id = 1;
+        reg_class = Float;
+        width = 8;
+        reg_constr = ref OnStack;
+        reg = ref reg;
+      }
   in
   let v2 =
-    new_reg { id = 2; reg_class = Float; width = 8; reg_constr = OnReg; reg }
+    new_reg
+      {
+        id = 2;
+        reg_class = Float;
+        width = 8;
+        reg_constr = ref OnReg;
+        reg = ref reg;
+      }
   in
   let v3 =
-    new_reg { id = 3; reg_class = Float; width = 8; reg_constr = OnReg; reg }
+    new_reg
+      {
+        id = 3;
+        reg_class = Float;
+        width = 8;
+        reg_constr = ref OnReg;
+        reg = ref reg;
+      }
   in
   let instr =
     mov ~dest:(Reg v1)
@@ -40,16 +82,44 @@ let test_print () =
   in
   (check string) "mov" "movsd %1fstack, 15(%2freg,%3freg,10)" (show_instr instr);
   let v1 =
-    new_reg { id = 1; reg_class = Int; width = 8; reg_constr = Any; reg }
+    new_reg
+      {
+        id = 1;
+        reg_class = Int;
+        width = 8;
+        reg_constr = ref Any;
+        reg = ref reg;
+      }
   in
   let v2 =
-    new_reg { id = 2; reg_class = Int; width = 8; reg_constr = Any; reg }
+    new_reg
+      {
+        id = 2;
+        reg_class = Int;
+        width = 8;
+        reg_constr = ref Any;
+        reg = ref reg;
+      }
   in
   let v3 =
-    new_reg { id = 3; reg_class = Int; width = 8; reg_constr = Any; reg }
+    new_reg
+      {
+        id = 3;
+        reg_class = Int;
+        width = 8;
+        reg_constr = ref Any;
+        reg = ref reg;
+      }
   in
   let v4 =
-    new_reg { id = 4; reg_class = Int; width = 8; reg_constr = Any; reg }
+    new_reg
+      {
+        id = 4;
+        reg_class = Int;
+        width = 8;
+        reg_constr = ref Any;
+        reg = ref reg;
+      }
   in
   let instr =
     pcopy

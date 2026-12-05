@@ -94,6 +94,7 @@ struct
     | ArrayIndex of expr * expr
     | RecordField of expr * string
     | Call of string * expr list
+    | Cast of typ * expr
   and expr = expr' T.t [@@deriving show, eq]
 
   type stmt =

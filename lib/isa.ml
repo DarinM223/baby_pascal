@@ -11,8 +11,12 @@ module type Target = sig
     id : int;
     reg_class : reg_class;
     width : int;
-    mutable reg : reg;
-    mutable reg_constr : reg_constr;
+    (* NOTE: needs to be ref, not mutable because
+       you might want multiple instances of a virtual
+       register with different widths at different use sites,
+       but sharing the same constraints and colored register. *)
+    reg : reg ref;
+    reg_constr : reg_constr ref;
   }
   and reg =
     | Physical of physical_reg

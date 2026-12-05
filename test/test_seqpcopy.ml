@@ -12,8 +12,8 @@ let test_simple_x86 () =
            id = 1;
            reg_class = Int;
            width = 8;
-           reg_constr = OnStack;
-           reg = Physical X86.Regs.rax;
+           reg_constr = ref X86.Target.OnStack;
+           reg = ref (X86.Target.Physical X86.Regs.rax);
          })
   in
   let reg2 =
@@ -23,8 +23,8 @@ let test_simple_x86 () =
            id = 1;
            reg_class = Int;
            width = 8;
-           reg_constr = OnStack;
-           reg = Physical X86.Regs.rbx;
+           reg_constr = ref X86.Target.OnStack;
+           reg = ref (X86.Target.Physical X86.Regs.rbx);
          })
   in
   let cfg =

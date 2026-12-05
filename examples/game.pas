@@ -41,7 +41,7 @@ extern var DrawText : (^char, int64, int64, int64, TColor): void;
 extern var LoadTexture : (^char): TTexture;
 extern var DrawTexturePro : (TTexture, TRectangle, TRectangle, TVector2, single, TColor): void;
 extern var IsKeyDown : (int32): boolean;
-extern var malloc : (int64): ^char;
+extern var malloc : (int64): ^void;
 extern var free : (^void): void;
 
 procedure printTexture(texture: TTexture);
@@ -88,8 +88,8 @@ var
 
 function NumDigits(number: int64): int64;
 begin
-  NumDigits := 0;
-  while number <> 0 do begin
+  NumDigits := 1;
+  while number > 9 do begin
     NumDigits := NumDigits + 1;
     number := number / 10;
   end;
@@ -98,18 +98,23 @@ end
 function Atoi(number: int64): ^char;
 begin
   var len : int64 := NumDigits(number);
-  // TODO: add pointer casting operation
-  var str : ^char := malloc(len);
-  // TODO: add modulo operation
-  while number <> 0 do begin
-    var digit : int64 := number - (number / 10) * 10;
-    len := len - 1;
-    // TODO: add pointer addition operation
-    // var index : ^char := str + len;
-    // index^ := 'a';
-    number := number / 10;
+  var str : ^char := cast(^char, malloc(len + 1));
+  var index : ^char := str + cast(^char, len);
+  index^ := '\x00';
+  if number = 0 then begin
+    str^ := '0';
+  end
+  else begin
+    while number <> 0 do begin
+      // TODO: add modulo operation
+      var digit : char := cast(char, 48 + number - (number / 10) * 10);
+      len := len - 1;
+      index := str + cast(^char, len);
+      index^ := digit;
+      number := number / 10;
+    end;
   end;
-  Atoi := @"hello";
+  Atoi := str;
 end
 
 procedure UpdateGame();
@@ -137,7 +142,9 @@ begin
   BeginDrawing();
     ClearBackground(RAYWHITE);
     DrawText(@"Score: ", 20, 20, 30, LIGHTGRAY);
-    DrawText(Atoi(score), 130, 20, 30, LIGHTGRAY);
+    var scoreText : ^char := Atoi(score);
+    DrawText(scoreText, 130, 20, 30, LIGHTGRAY);
+    free(cast(^void, scoreText));
     DrawTexturePro(playerSprite, playerSpriteRect, playerRect, origin, 0.0, RAYWHITE);
   EndDrawing();
 end
@@ -157,7 +164,7 @@ begin
   LIGHTGRAY.a := '\xFF';
   width := 800;
   height := 450;
-  score := 0;
+  score := 100;
 
   playerSpriteRect.x := 0.0;
   playerSpriteRect.y := 0.0;

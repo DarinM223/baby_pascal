@@ -74,7 +74,8 @@ let rec widen_expression widened_typ (exp : Typed.expr) =
          Typed.pp_expr exp
   | _, Deref e ->
     (widened_typ, Deref (widen_expression (TPointer widened_typ) e))
-  | _, ArrayIndex _ | _, RecordField _ | _, Call (_, _) -> (widened_typ, snd exp)
+  | _, ArrayIndex _ | _, RecordField _ | _, Call (_, _) | _, Cast _ ->
+    (widened_typ, snd exp)
 
 let typ_of_integer i =
   if i <= 32767 && i >= -32768 then TInteger16
@@ -137,19 +138,21 @@ let rec check_expr ?(inside_selector = false) genv venv fenv = function
       | Some typ', _ | _, Some typ' ->
         widen_expression typ' (typ', Bop (bop, l_expr, r_expr))
       | None, None ->
-        if
-          l_typ <> TInteger64 && l_typ <> TInteger32 && l_typ <> TInteger16
-          && l_typ <> TSingle && l_typ <> TDouble
-        then
+        begin match l_typ with
+        | TInteger64 | TInteger32 | TInteger16 | TSingle | TDouble | TPointer _
+          ->
+          if r_typ <> l_typ then
+            failwith
+              (Format.asprintf
+                 "Right expression is different, expected %a got %a" pp_typ
+                 l_typ pp_typ r_typ)
+          else (l_typ, Bop (bop, l_expr, r_expr))
+        | _ ->
           failwith
             (Format.asprintf
                "Left expression is different, expected %a or %a got %a" pp_typ
-               TInteger64 pp_typ TDouble pp_typ l_typ);
-        if r_typ <> l_typ then
-          failwith
-            (Format.asprintf "Right expression is different, expected %a got %a"
-               pp_typ l_typ pp_typ r_typ);
-        (l_typ, Bop (bop, l_expr, r_expr))
+               TInteger64 pp_typ TDouble pp_typ l_typ)
+        end
       end
     | And | Or ->
       if l_typ <> TBoolean then
@@ -278,6 +281,9 @@ let rec check_expr ?(inside_selector = false) genv venv fenv = function
   | Addrof expr ->
     failwith
     @@ Format.asprintf "Cannot get address of expression %a" Ast.pp_expr expr
+  | Cast (typ, expr) ->
+    let expr = check_expr genv venv fenv expr in
+    (typ, Cast (typ, expr))
 
 let assign_types ltyp rtyp k =
   match

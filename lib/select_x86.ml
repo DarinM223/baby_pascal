@@ -30,7 +30,13 @@ module State = struct
             IntHashtbl.replace vreg_block !c r.curr_block;
             let rec reg =
               Target.Virtual
-                { id = !c; reg_class = clz; width; reg; reg_constr = Any }
+                {
+                  id = !c;
+                  reg_class = clz;
+                  width;
+                  reg = ref reg;
+                  reg_constr = ref Target.Any;
+                }
             in
             reg);
         mapping;
@@ -766,7 +772,8 @@ module Select = struct
       let find_reg phys =
         List.find
           (function
-            | Reg (Virtual { reg_constr = UsePhysical r; _ }) when r = phys ->
+            | Reg (Virtual { reg_constr = { contents = UsePhysical r }; _ })
+              when r = phys ->
               true
             | _ -> false)
           clobbered
