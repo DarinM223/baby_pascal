@@ -117,8 +117,13 @@ module Target = struct
     |> List.fold_left RegSet.union RegSet.empty
 
   let is_side_effectful = function
-    | Call _ | Return _ | Alloca _ | Load _ | Store _ -> true
+    | Call _ | Return _ | Alloca _ | Store _ -> true
     | Assign (lab, _) when Option.is_some (destruct_label lab) -> true
+    | Assign
+        ( (Reg (typ1, _) | Label (typ1, _, _)),
+          (Reg (typ2, _) | Label (typ2, _, _)) )
+      when not (Ast.equal_typ typ1 typ2) ->
+      true
     | _ -> false
 end
 

@@ -118,19 +118,6 @@ module Select = struct
       | _ -> None
     with Failed -> None
 
-  let rec typ_of_operand : Undag.Target.operand -> Ast.typ = function
-    | Undag.Target.Reg (typ, _) -> typ
-    | Label (typ, _, _) -> typ
-    | Instr instr ->
-      Option.get @@ fst
-      @@ Undag.Target.fold_defs
-           (fun acc op ->
-             match acc with
-             | Some typ -> (Some typ, op)
-             | None -> (Some (typ_of_operand op), op))
-           None instr
-    | Const _ -> Ast.TInteger64
-
   let reg_class_of_type = function
     | Ast.TDouble | TSingle -> Target.Float
     | _ -> Target.Int
@@ -322,7 +309,7 @@ module Select = struct
     | Undag.Target.Assign ((Label (typ, _, _) as dest), src) ->
       let open Target in
       let* dest = translate_operand dest in
-      let src_typ = typ_of_operand src in
+      let src_typ = Undag.typ_of_operand src in
       let* src = translate_operand src in
       let build_dest, dest' = load_label_or_reg state dest in
       begin match src_typ with
@@ -428,7 +415,7 @@ module Select = struct
     | Undag.Target.Return ops ->
       let ops_classes = List.map reg_class_of_operand ops in
       let ops_widths = List.map width_of_operand ops in
-      let ops_types = List.map typ_of_operand ops in
+      let ops_types = List.map Undag.typ_of_operand ops in
       let* ops = translate_operands ops in
       begin match
         List.combine
@@ -508,7 +495,7 @@ module Select = struct
       end
     | Undag.Target.Call (dest, f, args) ->
       let open Target in
-      let dest_typ = typ_of_operand dest in
+      let dest_typ = Undag.typ_of_operand dest in
       let dest_typ_size = Ast.sizeof dest_typ in
       let dest_class = reg_class_of_operand dest in
       let dest_width = width_of_operand dest in

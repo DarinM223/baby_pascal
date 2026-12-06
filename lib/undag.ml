@@ -34,6 +34,19 @@ module Target = struct
   let reg typ r = Reg (typ, Normalize.Target.name r)
 end
 
+let rec typ_of_operand : Target.operand -> Ast.typ = function
+  | Target.Reg (typ, _) -> typ
+  | Label (typ, _, _) -> typ
+  | Instr instr ->
+    Option.get @@ fst
+    @@ Target.fold_defs
+         (fun acc op ->
+           match acc with
+           | Some typ -> (Some typ, op)
+           | None -> (Some (typ_of_operand op), op))
+         None instr
+  | Const _ -> Ast.TInteger64
+
 module NameSet = Normalize.NameSet
 module NameMap = Constprop.NameMap
 module Cfg = Graph.Make (Target)

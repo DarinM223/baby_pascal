@@ -3,7 +3,9 @@ module Converter =
 module Convert = Converter.Make (Undag.Target) (Normalize.Target)
 
 let rec remove_assigns = function
-  | Undag.Target.(Instr (Assign (_, op))) -> remove_assigns op
+  | Undag.Target.(Instr (Assign (dest, src)))
+    when Ast.equal_typ (Undag.typ_of_operand dest) (Undag.typ_of_operand src) ->
+    remove_assigns src
   | Undag.Target.Instr i -> Undag.Target.(Instr (map_uses remove_assigns i))
   | op -> op
 
