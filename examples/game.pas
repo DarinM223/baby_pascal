@@ -82,6 +82,8 @@ var
   playerSprite : TTexture;
   playerSpriteRect : TRectangle;
   playerRect : TRectangle;
+  itemSprite : TTexture;
+  itemSpriteRect : TRectangle;
   width : int64;
   height : int64;
   score : int64;
@@ -139,6 +141,11 @@ begin
   origin.x := 0.0;
   origin.y := 0.0;
 
+  var itemRect : TRectangle;
+  itemRect := itemSpriteRect;
+  itemRect.x := 190.0;
+  itemRect.y := 600.0 - 248.0;
+
   BeginDrawing();
     ClearBackground(RAYWHITE);
     DrawText(@"Score: ", 20, 20, 30, LIGHTGRAY);
@@ -146,6 +153,7 @@ begin
     DrawText(scoreText, 130, 20, 30, LIGHTGRAY);
     free(cast(^void, scoreText));
     DrawTexturePro(playerSprite, playerSpriteRect, playerRect, origin, 0.0, RAYWHITE);
+    DrawTexturePro(itemSprite, itemSpriteRect, itemRect, origin, 0.0, RAYWHITE);
   EndDrawing();
 end
 
@@ -163,7 +171,7 @@ begin
   LIGHTGRAY.b := '\xC8';
   LIGHTGRAY.a := '\xFF';
   width := 800;
-  height := 450;
+  height := 600;
   score := 100;
 
   playerSpriteRect.x := 0.0;
@@ -172,9 +180,15 @@ begin
   playerSpriteRect.height := 288.0;
   printRectangle(playerSpriteRect);
 
+  itemSpriteRect.x := 0.0;
+  itemSpriteRect.y := 0.0;
+  itemSpriteRect.width := 200.0;
+  itemSpriteRect.height := 248.0;
+  printRectangle(itemSpriteRect);
+
   playerRect := playerSpriteRect;
   playerRect.x := 190.0;
-  playerRect.y := 200.0;
+  playerRect.y := 600.0 - 288.0;
   printRectangle(playerRect);
 
   InitWindow(width, height, @"raylib window");
@@ -182,6 +196,9 @@ begin
 
   playerSprite := LoadTexture(@"sprite.png");
   printTexture(playerSprite);
+
+  itemSprite := LoadTexture(@"item.png");
+  printTexture(itemSprite);
 
   while not WindowShouldClose() do
   begin

@@ -81,6 +81,11 @@ let compile_shared lower_isa program =
     Format.printf "%s's cfg after undag:\n" f;
     Format.printf "===================================\n";
     Format.printf "%a\n" Undag.Writer.pp_graph cfg;
+    let ret =
+      match ret with
+      | TVoid -> None
+      | typ -> Some (typ, (f, 0))
+    in
     lower_isa ~f ~args ~ret ~cfg
   in
   let lower_decl = function

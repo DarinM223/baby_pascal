@@ -118,7 +118,7 @@ module type Select = sig
   val entry :
     State.t ->
     Normalize.Target.reg list ->
-    Ast.typ ->
+    Normalize.Target.reg option ->
     State.Target.operand list * (G.tail -> G.tail)
 end
 
@@ -160,7 +160,7 @@ struct
     let tail = go_tail tail in
     (first, tail)
 
-  let codegen_function ?(args = []) ~(ret : Ast.typ) (state : Select.State.t)
+  let codegen_function ?(args = []) ~ret (state : Select.State.t)
       (graph : Undag.Cfg.graph) : Target.reg list * Cfg.graph =
     let srcs, build_tail = Select.entry state args ret in
     let reg_ops =
@@ -183,7 +183,7 @@ struct
       (reg_ops srcs, Cfg.unfocus ((First Entry, build_tail tail), graph))
     | _ -> (reg_ops srcs, Cfg.unfocus (zblock, graph))
 
-  let codegen_test_helper ?(args = []) ?(ret = Ast.TVoid) state cfg =
+  let codegen_test_helper ?(args = []) ?(ret = None) state cfg =
     let extra = Normalize.Cfg.precalculate_edges cfg in
     let module Extra = (val extra) in
     let module Dom = Dominator.Make (Normalize.Cfg) (Extra) in

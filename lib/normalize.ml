@@ -323,7 +323,30 @@ let normalize (module Fresh : Fresh) (globals : Ast.global_def list)
         Cfg.instruction (Target.Alloca (x, Ast.sizeof typ))
       | _ -> Fun.id
       end
-    | Ast.Typed.Assign ((_, Deref ptr), value) ->
+    | Assign (((Ast.TRecord fields, _) as dest), src) ->
+      let* dest = go_expr dest in
+      let* src = go_expr src in
+      List.fold_right
+        (fun (i, typ) k ->
+          fun zgraph ->
+           let load_ptr = Target.Reg (fresh (TPointer typ)) in
+           let store_ptr = Target.Reg (fresh (TPointer typ)) in
+           let value = Target.Reg (fresh typ) in
+           Cfg.instruction
+             (Target.GetElementPtr
+                (load_ptr, TRecord fields, src, [ (TInteger64, Target.Const i) ]))
+           @@ Cfg.instruction
+                (Target.GetElementPtr
+                   ( store_ptr,
+                     TRecord fields,
+                     dest,
+                     [ (TInteger64, Target.Const i) ] ))
+           @@ Cfg.instruction (Target.Load (value, load_ptr))
+           @@ Cfg.instruction (Target.Store (store_ptr, value))
+           @@ k zgraph)
+        (List.mapi (fun i (_, typ) -> (i, typ)) fields)
+        (fun zgraph -> zgraph)
+    | Assign ((_, Deref ptr), value) ->
       let* ptr = go_expr ptr in
       let* value = go_expr value in
       Cfg.instruction (Target.Store (ptr, value))

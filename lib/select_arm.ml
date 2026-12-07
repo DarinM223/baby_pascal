@@ -306,39 +306,21 @@ module Select = struct
       go [] l k
     in
     match instruction with
-    | Undag.Target.Assign ((Label (typ, _, _) as dest), src) ->
-      let open Target in
+    | Undag.Target.Assign ((Label _ as dest), src) ->
       let* dest = translate_operand dest in
-      let src_typ = Undag.typ_of_operand src in
       let* src = translate_operand src in
       let build_dest, dest' = load_label_or_reg state dest in
-      begin match src_typ with
-      | Ast.TArray _ | TRecord _ ->
-        let build_src, src = load_label_or_reg state src in
-        build_dest @@ build_src
-        @@ copy_value ~size:(Ast.sizeof typ) ~dest:dest' ~src ~mk_tmp:(fun () ->
-            state.fresh_vreg Int 8)
-        @@ k dest
-      | _ ->
-        let dest' =
-          Target.MemAddr
-            {
-              base = dest';
-              displacement = 0;
-              scale = 0;
-              index = dest';
-              preindexed = false;
-            }
-        in
-        build_dest @@ Target.mov ~dest:dest' ~src @> k dest
-      end
-    | Undag.Target.Assign
-        (dest, (Label ((Ast.TArray _ | TRecord _), _, _) as src)) ->
-      let open Target in
-      let dest_class = reg_class_of_operand dest in
-      let dest = assign_vreg dest_class dest in
-      let* src = translate_operand src in
-      instr "adr" ~defs:[ dest ] ~uses:[ src ] @> k dest
+      let dest' =
+        Target.MemAddr
+          {
+            base = dest';
+            displacement = 0;
+            scale = 0;
+            index = dest';
+            preindexed = false;
+          }
+      in
+      build_dest @@ Target.mov ~dest:dest' ~src @> k dest
     | Undag.Target.Assign (dest, src) ->
       let open Target in
       let dest_class = reg_class_of_operand dest in
@@ -1079,22 +1061,32 @@ module Select = struct
         (int_args @ float_args, k)
     in
     (* check if struct return value is by memory *)
-    let int_dests, int_args =
+    let int_dests, int_args, k =
       match ret with
-      | Ast.TRecord fields
-        when Option.is_none (is_homogeneous_aggregate fields)
-             && Ast.sizeof ret > 16 ->
-        (* move x8 to a new reg and set it in the state struct *)
-        let arg = constrained Regs.x8 (state.fresh_vreg Int 8) in
-        let dest = state.fresh_vreg Int 8 in
-        state.struct_return_arg_slot <- Some dest;
-        ([ Reg dest ], [ Reg arg ])
-      | _ -> ([], [])
+      | Some (((Ast.TRecord fields as typ), _) as reg) ->
+        let dest = State.assign_vreg state Int (Reg reg) in
+        if
+          Option.is_none (is_homogeneous_aggregate fields)
+          && Ast.sizeof typ > 16
+        then begin
+          (* move x8 to a new reg and set it in the state struct *)
+          let arg = constrained Regs.x8 (state.fresh_vreg Int 8) in
+          state.struct_return_arg_slot <- Some dest;
+          ([ Reg dest ], [ Reg arg ], Fun.id)
+        end
+        else
+          (* for convenience, allocate a stack slot for the return
+             record, even if it will be returned through registers
+             todo: might be able to eliminate this and do all
+             operations on registers directly *)
+          let slot = state.new_stack_slot (Ast.sizeof typ) in
+          ( [],
+            [],
+            fun tail -> instr "adr" ~defs:[ Reg dest ] ~uses:[ slot ] @> tail )
+      | _ -> ([], [], Fun.id)
     in
     build_args ~int_dests ~int_args ~float_dests:[] ~float_args:[]
-      ~int_param_idx:0 ~float_param_idx:0
-      (fun tail -> tail)
-      args
+      ~int_param_idx:0 ~float_param_idx:0 k args
 end
 
 include Isa.Codegen (Target) (Arm.Cfg) (Select)
@@ -1104,7 +1096,8 @@ let%expect_test "Fibonacci code generation" =
   let _, cfg =
     codegen_test_helper
       ~args:[ (TInteger64, "v") ]
-      ~ret:TInteger64 (State.init ()) cfg
+      ~ret:(Some (TInteger64, ("fibonacci", 0)))
+      (State.init ()) cfg
   in
   Format.printf "%a" Arm.Printer.pp_graph cfg;
   [%expect
@@ -1161,7 +1154,7 @@ let%expect_test "Nested loops code generation" =
 let%expect_test "CBranch with both labels the same with different arguments" =
   let cfg = Examples.cbranch_same_label in
   let cfg = Undag.undag_graph cfg in
-  let _, cfg = codegen_function ~args:[] ~ret:Ast.TVoid (State.init ()) cfg in
+  let _, cfg = codegen_function ~args:[] ~ret:None (State.init ()) cfg in
   Format.printf "%a" Arm.Printer.pp_graph cfg;
   [%expect
     {|
