@@ -170,7 +170,7 @@ let rec lower_getelementptr (module F : Normalize.Fresh) = function
         go (offset + offset') tmp (typ, idxs)
       | _, [] ->
         begin match (offset, tmp) with
-        | 0, Target.Instr instr -> instr
+        | 0, Target.Instr instr -> Target.map_defs (fun _ -> dest) instr
         | 0, src -> Target.assign ~dest ~src
         | _ -> Target.bop Ast.Add ~dest ~src1:tmp ~src2:(Const offset)
         end

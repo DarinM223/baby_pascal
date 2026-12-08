@@ -43,6 +43,7 @@ extern var DrawTexturePro : (TTexture, TRectangle, TRectangle, TVector2, single,
 extern var IsKeyDown : (int32): boolean;
 extern var malloc : (int64): ^void;
 extern var free : (^void): void;
+extern var randomFloat : (single, single): single;
 
 procedure printTexture(texture: TTexture);
 begin
@@ -84,8 +85,11 @@ var
   playerRect : TRectangle;
   itemSprite : TTexture;
   itemSpriteRect : TRectangle;
+  itemPositions : array[0..5] of TVector2;
   width : int64;
   height : int64;
+  width_float: single;
+  height_float: single;
   score : int64;
 
 function NumDigits(number: int64): int64;
@@ -133,6 +137,23 @@ begin
       playerSpriteRect.width := 0.0 - playerSpriteRect.width;
     end;
   end;
+  var i : int64 := 0;
+  while i < 5 do
+  begin
+    itemPositions[i].y := itemPositions[i].y + 3.0;
+    var chanceRespawn : single := randomFloat(0.0, 100.0);
+    if itemPositions[i].y > height_float and chanceRespawn <= 1.0 then
+    begin
+      printString(@"Respawning to: x: ");
+      itemPositions[i].x := randomFloat(0.0, width_float);
+      printSingle(itemPositions[i].x);
+      printString(@" and y: ");
+      itemPositions[i].y := 0.0 - 300.0;
+      printSingle(itemPositions[i].y);
+      printChar('\n');
+    end;
+    i := i + 1;
+  end;
 end
 
 procedure DrawGame();
@@ -143,8 +164,6 @@ begin
 
   var itemRect : TRectangle;
   itemRect := itemSpriteRect;
-  itemRect.x := 190.0;
-  itemRect.y := 600.0 - 248.0;
 
   BeginDrawing();
     ClearBackground(RAYWHITE);
@@ -153,7 +172,14 @@ begin
     DrawText(scoreText, 130, 20, 30, LIGHTGRAY);
     free(cast(^void, scoreText));
     DrawTexturePro(playerSprite, playerSpriteRect, playerRect, origin, 0.0, RAYWHITE);
-    DrawTexturePro(itemSprite, itemSpriteRect, itemRect, origin, 0.0, RAYWHITE);
+    var i : int64 := 0;
+    while i < 5 do
+    begin
+      itemRect.x := itemPositions[i].x;
+      itemRect.y := itemPositions[i].y;
+      DrawTexturePro(itemSprite, itemSpriteRect, itemRect, origin, 0.0, RAYWHITE);
+      i := i + 1;
+    end;
   EndDrawing();
 end
 
@@ -172,6 +198,8 @@ begin
   LIGHTGRAY.a := '\xFF';
   width := 800;
   height := 600;
+  width_float := 800.0;
+  height_float := 600.0;
   score := 100;
 
   playerSpriteRect.x := 0.0;
@@ -190,6 +218,14 @@ begin
   playerRect.x := 190.0;
   playerRect.y := 600.0 - 288.0;
   printRectangle(playerRect);
+
+  var i : int64 := 0;
+  while i < 5 do
+  begin
+    itemPositions[i].x := randomFloat(0.0, width_float);
+    itemPositions[i].y := height_float + 10.0;
+    i := i + 1;
+  end;
 
   InitWindow(width, height, @"raylib window");
   SetTargetFPS(60);
