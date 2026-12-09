@@ -113,7 +113,7 @@ let cleanup (state : Select_x86.State.t) (tmp_int : Target.physical_reg)
         | Label (_, info) -> info.args
       in
       let tail =
-        List.fold_left lower_immediate_jump f (Utils.combine_drop args phis)
+        List.fold_left lower_immediate_jump f (List.combine args phis)
       in
       (tail, X86.Target.Label label)
     | op -> (f, op)

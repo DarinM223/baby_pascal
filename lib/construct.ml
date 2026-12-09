@@ -86,65 +86,91 @@ let calc_live graph : liveness =
       (fun uid -> calc_live_out @@ Cfg.last @@ fst @@ Cfg.focus uid graph);
   }
 
-let insert_phis (test : Cfg.uid -> Name.t -> bool)
-    (module Dom : Dominator.S with type label = Cfg.label) (a_orig : a_orig)
-    (graph : Cfg.graph) =
-  let defsites : Cfg.uid RegHashtbl.t = RegHashtbl.create 100 in
-  Cfg.Blocks.iter
-    (fun n _ ->
-      Target.RegSet.iter (fun a -> RegHashtbl.add defsites a n) (a_orig n))
-    graph;
-  let a_phi = NameHashtbl.create RegHashtbl.(length defsites) in
-  let go_variable (a : Target.reg) _ graph =
-    let go_frontier_node (worklist, graph) node_id =
-      if
-        (not (List.mem node_id (NameHashtbl.find_all a_phi (snd a))))
-        && test node_id (snd a)
-      then begin
-        let zblock, graph = Cfg.focus node_id graph in
-        let graph =
-          match Cfg.goto_start zblock with
-          | Cfg.Entry, _ -> failwith "Cannot add phi to entry block"
-          | Cfg.Label (l, i), tail ->
-            let zblock =
-              (Cfg.(First (Label (l, { i with args = a :: i.args }))), tail)
+module InsertPhis = struct
+  module Make
+      (G : Graph.S with type label = int * string)
+      (RegSet : Set.S with type elt = G.Target.reg)
+      (RegHashtbl : Hashtbl.S with type key = G.Target.reg) =
+  struct
+    type a_orig = G.uid -> RegSet.t
+    let insert_phis (fresh : G.Target.reg -> G.Target.reg)
+        (test : G.uid -> G.Target.reg -> bool) (new_phis : G.uid RegHashtbl.t)
+        (module Dom : Dominator.S with type label = G.label) (a_orig : a_orig)
+        (graph : G.graph) =
+      let defsites : G.uid RegHashtbl.t =
+        RegHashtbl.create Utils.hashtbl_size
+      in
+      (* Maps each variable to a list of blocks where a new phi argument was
+         created. `new_phi`s contains the actual new phi arguments although
+         for initial SSA construction, the new phi argument is equal to
+         the variable. *)
+      let a_phi = RegHashtbl.create Utils.hashtbl_size in
+      G.Blocks.iter
+        (fun n _ ->
+          RegSet.iter (fun a -> RegHashtbl.add defsites a n) (a_orig n))
+        graph;
+      let go_variable (a : G.Target.reg) _ graph =
+        let go_frontier_node (worklist, graph) node_id =
+          if
+            (not (List.mem node_id (RegHashtbl.find_all a_phi a)))
+            && test node_id a
+          then begin
+            let zblock, graph = G.focus node_id graph in
+            let graph =
+              match G.goto_start zblock with
+              | G.Entry, _ -> failwith "Cannot add phi to entry block"
+              | G.Label (l, i), tail ->
+                let new_phi = fresh a in
+                let zblock =
+                  ( G.(First (Label (l, { i with args = new_phi :: i.args }))),
+                    tail )
+                in
+                RegHashtbl.add new_phis new_phi node_id;
+                G.unfocus (zblock, graph)
             in
-            Cfg.unfocus (zblock, graph)
+            RegHashtbl.add a_phi a node_id;
+            let worklist =
+              if not (RegSet.mem a (a_orig node_id)) then
+                IntSet.add node_id worklist
+              else worklist
+            in
+            (worklist, graph)
+          end
+          else (worklist, graph)
         in
-        NameHashtbl.add a_phi (snd a) node_id;
-        let worklist =
-          if not (Target.RegSet.mem a (a_orig node_id)) then
-            IntSet.add node_id worklist
-          else worklist
+        let rec go_defsite worklist graph =
+          if IntSet.is_empty worklist then graph
+          else
+            let n = IntSet.min_elt worklist in
+            let worklist = IntSet.remove n worklist in
+            let l = G.(block_label (zip (fst (focus n graph)))) in
+            let df =
+              l |> Dom.position_of_label
+              |> Lazy.force Dom.dominator_frontier
+              |> List.map (fun pos -> uid_of_label (Dom.label_of_position pos))
+            in
+            let worklist, graph =
+              List.fold_left go_frontier_node (worklist, graph) df
+            in
+            go_defsite worklist graph
         in
-        (worklist, graph)
-      end
-      else (worklist, graph)
-    in
-    let rec go_defsite worklist graph =
-      if IntSet.is_empty worklist then graph
-      else
-        let n = IntSet.min_elt worklist in
-        let worklist = IntSet.remove n worklist in
-        let l = Cfg.(block_label (zip (fst (focus n graph)))) in
-        let df =
-          l |> Dom.position_of_label
-          |> Lazy.force Dom.dominator_frontier
-          |> List.map (fun pos -> uid_of_label (Dom.label_of_position pos))
-        in
-        let worklist, graph =
-          List.fold_left go_frontier_node (worklist, graph) df
-        in
-        go_defsite worklist graph
-    in
-    go_defsite (IntSet.of_list (RegHashtbl.find_all defsites a)) graph
-  in
-  RegHashtbl.fold go_variable defsites graph
+        go_defsite (IntSet.of_list (RegHashtbl.find_all defsites a)) graph
+      in
+      RegHashtbl.fold go_variable defsites graph
+  end
+end
 
-let insert_phis_minimal = insert_phis (fun _ _ -> true)
+module InsertPhisCfg = InsertPhis.Make (Cfg) (Target.RegSet) (RegHashtbl)
+
+let insert_phis_minimal =
+  let new_phis = RegHashtbl.create Utils.hashtbl_size in
+  InsertPhisCfg.insert_phis Fun.id (fun _ _ -> true) new_phis
 
 let insert_phis_pruned (live : liveness) =
-  insert_phis (fun y a -> NameSet.mem a (live.live_in y))
+  let new_phis = RegHashtbl.create Utils.hashtbl_size in
+  InsertPhisCfg.insert_phis Fun.id
+    (fun y a -> NameSet.mem (snd a) (live.live_in y))
+    new_phis
 
 let rename_variables (module Dom : Dominator.S with type label = Cfg.label)
     graph =

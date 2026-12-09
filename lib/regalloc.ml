@@ -619,8 +619,7 @@ struct
             end
             else arg :: args
           | _ -> arg :: args)
-        (Utils.combine_drop args phis)
-        []
+        (List.combine args phis) []
     in
     let last =
       match last with

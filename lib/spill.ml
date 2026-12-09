@@ -786,19 +786,19 @@ module X86 (RegClass : RegClass with module Target = X86.Target) = struct
         let def_blocks =
           List.map
             (fun r ->
-              Deadcode.IntHashtbl.find spill_state.select_state.vreg_block
-                (X86.Target.index r))
+              ( Deadcode.IntHashtbl.find spill_state.select_state.vreg_block
+                  (X86.Target.index r),
+                r ))
             (reg :: copies)
         in
         Format.printf "Reconstructing reg %a with copies %a\n" X86.Target.pp_reg
           reg X86.Target.pp_regs copies;
         Reconstruct.reconstruct
+          (fun y a -> X86.Target.RegSet.mem a (liveness.live_in y))
           (fun () ->
             spill_state.select_state.fresh_vreg RegClass.reg_class
               (X86.Target.Reg.width reg))
-          reg
-          (Spill'.RegSet.of_list copies)
-          def_blocks graph
+          (List.hd def_blocks) (List.tl def_blocks) graph
       end
     in
     let reconstruct_regs =
@@ -842,17 +842,17 @@ module Arm (RegClass : RegClass with module Target = Arm.Target) = struct
       let def_blocks =
         List.map
           (fun r ->
-            Deadcode.IntHashtbl.find spill_state.select_state.vreg_block
-              (Arm.Target.index r))
+            ( Deadcode.IntHashtbl.find spill_state.select_state.vreg_block
+                (Arm.Target.index r),
+              r ))
           (reg :: copies)
       in
       Reconstruct.reconstruct
+        (fun y a -> Arm.Target.RegSet.mem a (liveness.live_in y))
         (fun () ->
           spill_state.select_state.fresh_vreg RegClass.reg_class
             (Arm.Target.Reg.width reg))
-        reg
-        (Spill'.RegSet.of_list copies)
-        def_blocks graph
+        (List.hd def_blocks) (List.tl def_blocks) graph
     in
     let reconstruct_regs =
       Arm.Target.RegSet.of_list (Spill'.RegHashtbl.keys_list spill_state.copies)

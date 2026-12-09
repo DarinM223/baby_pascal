@@ -233,15 +233,15 @@ label6(local=false)(67any):
     let def_blocks =
       List.map
         (fun r ->
-          Deadcode.IntHashtbl.find state.select_state.vreg_block
-            (X86.Target.index r))
+          ( Deadcode.IntHashtbl.find state.select_state.vreg_block
+              (X86.Target.index r),
+            r ))
         (reg :: copies)
     in
     Reconstruct.reconstruct
+      (fun _ _ -> true)
       (fun () -> state.select_state.fresh_vreg Int 8)
-      reg
-      (Spill.RegSet.of_list copies)
-      def_blocks graph
+      (List.hd def_blocks) (List.tl def_blocks) graph
   in
   let cfg = Spill.RegHashtbl.fold reconstruct_copies state.copies cfg in
   Logs.debug (fun m -> m "Reconstructed graph: %a\n" X86.Printer.pp_graph cfg);

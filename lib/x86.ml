@@ -226,6 +226,7 @@ module Target = struct
   end
   module RegSet = CCSet.Make (Reg)
   module RegMap = CCMap.Make (Reg)
+  module RegHashtbl = CCHashtbl.Make (Reg)
   let is_tombstone = function
     | Reg Tombstone -> true
     | _ -> false
