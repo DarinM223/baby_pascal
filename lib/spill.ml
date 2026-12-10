@@ -791,8 +791,9 @@ module X86 (RegClass : RegClass with module Target = X86.Target) = struct
                 r ))
             (reg :: copies)
         in
-        Format.printf "Reconstructing reg %a with copies %a\n" X86.Target.pp_reg
-          reg X86.Target.pp_regs copies;
+        (* Pruning uses the old liveness info before spilling, so it
+           may create extra phis, but it is better than recomputing liveness
+           again since liveness has to be recomputed again for register allocation. *)
         Reconstruct.reconstruct
           (fun y a -> X86.Target.RegSet.mem a (liveness.live_in y))
           (fun () ->
@@ -847,6 +848,9 @@ module Arm (RegClass : RegClass with module Target = Arm.Target) = struct
               r ))
           (reg :: copies)
       in
+      (* Pruning uses the old liveness info before spilling, so it
+         may create extra phis, but it is better than recomputing liveness
+         again since liveness has to be recomputed again for register allocation. *)
       Reconstruct.reconstruct
         (fun y a -> Arm.Target.RegSet.mem a (liveness.live_in y))
         (fun () ->

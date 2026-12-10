@@ -302,8 +302,152 @@ label6(local=false)(67any):
   in
   (check string) "Check reconstructed graph" expected cfg_pretty
 
+let label_args graph uid =
+  match X86.Cfg.(first (fst (focus uid graph))) with
+  | X86.Cfg.Entry -> []
+  | X86.Cfg.Label (_, info) -> info.args
+
+let block_terminators graph uid =
+  match X86.Cfg.(last (fst (focus uid graph))) with
+  | Exit -> []
+  | Branch (instr, _) -> [ instr ]
+  | CBranch (instr, _, _) -> [ instr ]
+  | Return instr -> [ instr ]
+
+let instructions_fold_left f init (_, tail) =
+  let rec go acc = function
+    | X86.Cfg.Tail (Instruction instr, rest) -> go (f acc instr) rest
+    | Last Exit -> acc
+    | Last (Branch (instr, _)) -> f acc instr
+    | Last (CBranch (instr, _, _)) -> f acc instr
+    | Last (Return instr) -> f acc instr
+  in
+  go init tail
+
+let all_regs graph =
+  let open X86.Target in
+  let add_instr acc i = RegSet.union acc (RegSet.union (defs i) (uses i)) in
+  X86.Cfg.Blocks.fold
+    (fun _ block acc ->
+      let acc =
+        match fst block with
+        | Entry -> acc
+        | Label (_, info) ->
+          List.fold_left (fun acc reg -> RegSet.add reg acc) acc info.args
+      in
+      instructions_fold_left add_instr acc block)
+    graph RegSet.empty
+
+let used_regs graph =
+  X86.Cfg.Blocks.fold
+    (fun _ ->
+      Fun.flip
+        (instructions_fold_left (fun acc i ->
+             X86.Target.(RegSet.union acc (uses i)))))
+    graph X86.Target.RegSet.empty
+
+let check_phi_argument_counts graph =
+  let label_operands instr : (X86.Cfg.uid * int) list =
+    fst
+    @@ X86.Target.fold_uses
+         (fun acc -> function
+           | Label { label = uid, _; args; _ } as op ->
+             ((uid, List.length args) :: acc, op)
+           | op -> (acc, op))
+         [] instr
+  in
+  let check_block uid _block =
+    let check_terminator (target, nargs) =
+      let expected = List.length (label_args graph target) in
+      Alcotest.(check int)
+        (Format.sprintf "block %d -> block %d argument count" uid target)
+        expected nargs
+    in
+    List.iter
+      (fun instr -> List.iter check_terminator (label_operands instr))
+      (block_terminators graph uid)
+  in
+  X86.Cfg.Blocks.iter check_block graph
+
+let test_reconstruct_phi_arguments () =
+  let state = Select_x86.State.init () in
+  let fresh block =
+    state.curr_block <- block;
+    state.fresh_vreg X86.Target.Int 8
+  in
+  let v = fresh 0 in
+  let c1 = fresh 1 in
+  let c2 = fresh 2 in
+  let c5 = fresh 5 in
+  let c6 = fresh 6 in
+  let phi_use = fresh 3 in
+  let ret_tmp = fresh 4 in
+  let cfg =
+    let open X86.Target in
+    let open X86.Cfg in
+    unfocus
+    @@ instruction (mov ~dest:(Reg v) ~src:(Imm 1))
+    @@ cbranch ~args:[] EQ ~ifso:(1, "b1") ~ifnot:(2, "b2")
+    @@ label (1, "b1")
+    @@ instruction (mov ~dest:(Reg c1) ~src:(Imm 10))
+    @@ branch (3, "b3")
+    @@ label (2, "b2")
+    @@ instruction (mov ~dest:(Reg c2) ~src:(Imm 20))
+    @@ branch (3, "b3")
+    (* join of the two copies: needs a live phi for the use of v *)
+    @@ label (3, "b3")
+    @@ instruction (instr "addq" ~defs:[ Reg phi_use ] ~uses:[ Reg v; Reg v ])
+    @@ cbranch ~args:[] EQ ~ifso:(5, "b5") ~ifnot:(6, "b6")
+    @@ label (5, "b5")
+    @@ instruction (mov ~dest:(Reg c5) ~src:(Imm 50))
+    @@ branch (4, "b4")
+    @@ label (6, "b6")
+    @@ instruction (mov ~dest:(Reg c6) ~src:(Imm 60))
+    @@ branch (4, "b4")
+    (* join of the two later copies with no use of the web: the phi placed
+       here is dead and must be removed *)
+    @@ label (4, "b4")
+    @@ instruction (mov ~dest:(Reg ret_tmp) ~src:(Imm 0))
+    @@ return ~uses:[ Reg ret_tmp ]
+    @@ focus_entry empty
+  in
+  let extra = X86.Cfg.precalculate_edges cfg in
+  let module Extra = (val extra) in
+  let module Dom = Dominator.Make (X86.Cfg) (Extra) in
+  let module Reconstruct = Reconstruct.Make (X86.Target) (X86.Cfg) (Dom) in
+  let regs_before = all_regs cfg in
+  let old_def = (0, v) in
+  let cloned_defs = [ (1, c1); (2, c2); (5, c5); (6, c6) ] in
+  let cfg =
+    Reconstruct.reconstruct
+      (fun _ _ -> true)
+      (fun () -> state.fresh_vreg X86.Target.Int 8)
+      old_def cloned_defs cfg
+  in
+  let introduced = X86.Target.RegSet.diff (all_regs cfg) regs_before in
+  let unused = X86.Target.RegSet.diff introduced (used_regs cfg) in
+  check_phi_argument_counts cfg;
+  (check int) "block 3 has one phi argument" 1 (List.length (label_args cfg 3));
+  (check int) "dead phi is removed from block 4" 0
+    (List.length (label_args cfg 4));
+  (check bool) "reconstruct introduces a phi" true
+    (X86.Target.RegSet.cardinal introduced > 0);
+  (check bool) "the phi at block 3 is introduced by reconstruct" true
+    (List.exists
+       (fun reg -> X86.Target.RegSet.mem reg introduced)
+       (label_args cfg 3));
+  (check bool) "no introduced phi is unused" true
+    (X86.Target.RegSet.is_empty unused)
+
 let _ =
   Logs.set_reporter (Logs_fmt.reporter ());
   Logs.set_level (Some Logs.Debug);
   run "Spilling"
-    [ ("Tests spilling", [ test_case "spills in loops" `Quick test_loops ]) ]
+    [
+      ( "Tests spilling",
+        [
+          test_case "spills in loops" `Quick test_loops;
+          test_case "reconstructs phi arguments consistently" `Quick
+            test_reconstruct_phi_arguments;
+        ] );
+    ]

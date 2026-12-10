@@ -1,6 +1,3 @@
-module IntMap = Map.Make (Int)
-module IntHashtbl = Utils.IntHashtbl
-
 module type Target = sig
   include Deadcode.Target
   module RegHashtbl : Hashtbl.S with type key = reg
@@ -53,7 +50,7 @@ struct
   let reconstruct (test : G.uid -> G.Target.reg -> bool)
       (fresh : unit -> G.Target.reg) (old_def : G.uid * Target.reg)
       (cloned_defs : (G.uid * Target.reg) list) (graph : G.graph) : G.graph =
-    (* for every block in dominance frontier, place a phi with fresh definition *)
+    (* for every block in iterated dominance frontier, place a phi with fresh definition *)
     let new_phis = Target.RegHashtbl.create Utils.hashtbl_size in
     let graph =
       InsertPhiCfg.insert_phis
@@ -61,7 +58,9 @@ struct
         test new_phis
         (module Dom)
         (fun uid ->
-          if uid = fst old_def then Target.RegSet.singleton (snd old_def)
+          if
+            uid = fst old_def || List.exists (fun (b, _) -> b = uid) cloned_defs
+          then Target.RegSet.singleton (snd old_def)
           else Target.RegSet.empty)
         graph
     in

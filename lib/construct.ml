@@ -162,15 +162,15 @@ end
 
 module InsertPhisCfg = InsertPhis.Make (Cfg) (Target.RegSet) (RegHashtbl)
 
-let insert_phis_minimal =
+let insert_phis_minimal dom a_orig graph =
   let new_phis = RegHashtbl.create Utils.hashtbl_size in
-  InsertPhisCfg.insert_phis Fun.id (fun _ _ -> true) new_phis
+  InsertPhisCfg.insert_phis Fun.id (fun _ _ -> true) new_phis dom a_orig graph
 
-let insert_phis_pruned (live : liveness) =
+let insert_phis_pruned (live : liveness) dom a_orig graph =
   let new_phis = RegHashtbl.create Utils.hashtbl_size in
   InsertPhisCfg.insert_phis Fun.id
     (fun y a -> NameSet.mem (snd a) (live.live_in y))
-    new_phis
+    new_phis dom a_orig graph
 
 let rename_variables (module Dom : Dominator.S with type label = Cfg.label)
     graph =
