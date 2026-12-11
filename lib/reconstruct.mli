@@ -4,6 +4,7 @@
 module type Target = sig
   include Deadcode.Target
   module RegHashtbl : Hashtbl.S with type key = reg
+  val subst_reg_operand : (reg -> reg) -> operand -> operand
 end
 
 module Make : functor

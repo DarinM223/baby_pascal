@@ -1,6 +1,7 @@
 module type Target = sig
   include Deadcode.Target
   module RegHashtbl : Hashtbl.S with type key = reg
+  val subst_reg_operand : (reg -> reg) -> operand -> operand
 end
 
 module Make
@@ -76,9 +77,8 @@ struct
     let go_block graph block =
       let zblock = G.unzip block in
       let handle_instruction head instr =
-        let go_use op =
-          match Target.Reg.of_operand op with
-          | Some reg when Target.equal_reg reg (snd old_def) ->
+        let go_use reg =
+          if Target.equal_reg reg (snd old_def) then begin
             let reaching_def, is_phi =
               compute_reaching_def all_defs graph head
             in
@@ -88,10 +88,11 @@ struct
                 PhiSet.add (reaching_def, phi_block_uid) !phi_worklist
             | _ -> ()
             end;
-            Target.Reg.to_operand reaching_def
-          | _ -> op
+            reaching_def
+          end
+          else reg
         in
-        Target.map_uses go_use instr
+        Target.(map_uses (subst_reg_operand go_use)) instr
       in
       let rec go = function
         | head, G.Tail (Instruction i, t) ->

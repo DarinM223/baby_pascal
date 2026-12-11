@@ -33,6 +33,17 @@ module NextUseDistances = struct
         | Last _ -> acc
       in
       go 1 tail
+    let union_min = IntMap.union (fun _ v1 v2 -> Some (min v1 v2))
+    let merge_per_instruction a b =
+      Array.init
+        (max (Array.length a) (Array.length b))
+        (fun i ->
+          union_min
+            (if i < Array.length a then a.(i) else IntMap.empty)
+            (if i < Array.length b then b.(i) else IntMap.empty))
+    let equal_per_instruction a b =
+      Array.length a = Array.length b
+      && Array.for_all2 (fun x y -> IntMap.equal Int.equal x y) a b
 
     type state = {
       distances : int IntMap.t;
@@ -57,16 +68,17 @@ module NextUseDistances = struct
           (fun a b ->
             {
               a with
-              distances =
-                IntMap.union
-                  (fun _ v1 v2 -> Some (min v1 v2))
-                  a.distances b.distances;
+              distances = union_min a.distances b.distances;
+              distances_per_instruction =
+                merge_per_instruction a.distances_per_instruction
+                  b.distances_per_instruction;
             });
         changed =
           (fun ~before ~after ->
             (not (IntMap.equal Int.equal before.distances after.distances))
-            || Array.length before.distances_per_instruction
-               <> Array.length after.distances_per_instruction);
+            || not
+                 (equal_per_instruction before.distances_per_instruction
+                    after.distances_per_instruction));
         skip_block = Fun.const false;
         get = IntHashtbl.find store;
         set = IntHashtbl.replace store;
