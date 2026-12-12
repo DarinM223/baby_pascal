@@ -163,6 +163,11 @@ module X86 = struct
         let reg_class = X86.Target.Float
         module Target = X86.Target
       end in
+      Logs.set_reporter
+      @@ Logs.format_reporter
+           ~pp_header:(fun fmt (level, _) ->
+             Format.fprintf fmt "%a %s spill> " Logs.pp_level level f)
+           ();
       let module X86SpillInt = Spill.X86 (IntRegClass) in
       let module X86SpillFloat = Spill.X86 (FloatRegClass) in
       let int_args = List.filter X86SpillInt.Matches.matches args in
@@ -177,6 +182,11 @@ module X86 = struct
       Format.printf "%s after spilling:\n" f;
       Format.printf "===================================\n";
       Format.printf "%a\n" X86.Printer.pp_graph cfg;
+      Logs.set_reporter
+      @@ Logs.format_reporter
+           ~pp_header:(fun fmt (level, _) ->
+             Format.fprintf fmt "%a %s regalloc> " Logs.pp_level level f)
+           ();
       let int_regs =
         X86.Regs.int_regs
         |> List.filter_map (fun ((_, _, _, reg) as r) ->
@@ -259,6 +269,11 @@ module Arm = struct
         let reg_class = Arm.Target.Float
         module Target = Arm.Target
       end in
+      Logs.set_reporter
+      @@ Logs.format_reporter
+           ~pp_header:(fun fmt (level, _) ->
+             Format.fprintf fmt "%a %s spill> " Logs.pp_level level f)
+           ();
       let module ArmSpillInt = Spill.Arm (IntRegClass) in
       let module ArmSpillFloat = Spill.Arm (FloatRegClass) in
       let int_args = List.filter ArmSpillInt.Matches.matches args in
@@ -273,6 +288,11 @@ module Arm = struct
       Format.printf "%s after spilling:\n" f;
       Format.printf "===================================\n";
       Format.printf "%a\n" Arm.Printer.pp_graph cfg;
+      Logs.set_reporter
+      @@ Logs.format_reporter
+           ~pp_header:(fun fmt (level, _) ->
+             Format.fprintf fmt "%a %s regalloc> " Logs.pp_level level f)
+           ();
       let int_regs =
         Arm.Regs.int_regs
         |> List.filter_map (fun ((_, _, _, reg) as r) ->

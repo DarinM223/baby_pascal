@@ -281,7 +281,7 @@ module Select = struct
     @> setters (k (List.map (fun (_, _, dest) -> dest) args))
 
   let pcopies clobber dests args rest =
-    if List.length dests > 0 then
+    if List.length dests > 0 || clobber <> [] then
       Target.with_clobber_regs
         (clobber
         |> List.map (fun r -> Target.Physical r)
@@ -1103,11 +1103,13 @@ let%expect_test "Fibonacci code generation" =
       movq %37any, %33any
       subq %36(reuse=%37), %37any, $1
       pcopy [(%38(%rdi), %36(reuse=%37))]
+      pcopy []
       call %39(%rax), %40(%rcx), %41(%rdx), %42(%rsi), %43(%rdi), %44(%r8), %45(%r9), %46(%r10), %47(%r11), %48f(%xmm0), %49f(%xmm1), %50f(%xmm2), %51f(%xmm3), %52f(%xmm4), %53f(%xmm5), %54f(%xmm6), %55f(%xmm7), %56f(%xmm8), %57f(%xmm9), %58f(%xmm10), %59f(%xmm11), %60f(%xmm12), %61f(%xmm13), %62f(%xmm14), %63f(%xmm15), %38(%rdi), fibonacci
       movq %35any, %39(%rax)
       movq %66any, %33any
       subq %65(reuse=%66), %66any, $2
       pcopy [(%67(%rdi), %65(reuse=%66))]
+      pcopy []
       call %68(%rax), %69(%rcx), %70(%rdx), %71(%rsi), %72(%rdi), %73(%r8), %74(%r9), %75(%r10), %76(%r11), %77f(%xmm0), %78f(%xmm1), %79f(%xmm2), %80f(%xmm3), %81f(%xmm4), %82f(%xmm5), %83f(%xmm6), %84f(%xmm7), %85f(%xmm8), %86f(%xmm9), %87f(%xmm10), %88f(%xmm11), %89f(%xmm12), %90f(%xmm13), %91f(%xmm14), %92f(%xmm15), %67(%rdi), fibonacci
       movq %64any, %68(%rax)
       movq %95any, %35any

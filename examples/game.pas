@@ -26,6 +26,12 @@ type
     y: single;
   end;
 
+  TItem = record
+    x: single;
+    y: single;
+    rot: single; // rotation in degrees
+  end;
+
 extern var printChar : (char): void;
 extern var printInteger : (int32): void;
 extern var printSingle : (single): void;
@@ -85,7 +91,7 @@ var
   playerRect : TRectangle;
   itemSprite : TTexture;
   itemSpriteRect : TRectangle;
-  itemPositions : array[0..5] of TVector2;
+  itemPositions : array[0..5] of TItem;
   width : int64;
   height : int64;
   width_float: single;
@@ -101,7 +107,7 @@ begin
   end;
 end
 
-function Atoi(number: int64): ^char;
+function Itoa(number: int64): ^char;
 begin
   var len : int64 := NumDigits(number);
   var str : ^char := cast(^char, malloc(len + 1));
@@ -120,7 +126,7 @@ begin
       number := number / 10;
     end;
   end;
-  Atoi := str;
+  Itoa := str;
 end
 
 procedure UpdateGame();
@@ -140,15 +146,19 @@ begin
   var i : int64 := 0;
   while i < 5 do
   begin
+    printString(@"Updating item ");
+    printInteger(i);
+    printChar('\n');
     itemPositions[i].y := itemPositions[i].y + 3.0;
+    itemPositions[i].rot := itemPositions[i].rot + 2.0;
     var chanceRespawn : single := randomFloat(0.0, 100.0);
-    if itemPositions[i].y > height_float and chanceRespawn <= 1.0 then
+    if itemPositions[i].y > height_float + 186.0 / 2.0 and chanceRespawn <= 10.0 then
     begin
-      printString(@"Respawning to: x: ");
-      itemPositions[i].x := randomFloat(0.0, width_float);
+      itemPositions[i].x := randomFloat(0.0, width_float - 20.0);
+      itemPositions[i].y := 0.0 - 300.0;
+      printString(@"Respawning to x: ");
       printSingle(itemPositions[i].x);
       printString(@" and y: ");
-      itemPositions[i].y := 0.0 - 300.0;
       printSingle(itemPositions[i].y);
       printChar('\n');
     end;
@@ -168,16 +178,21 @@ begin
   BeginDrawing();
     ClearBackground(RAYWHITE);
     DrawText(@"Score: ", 20, 20, 30, LIGHTGRAY);
-    var scoreText : ^char := Atoi(score);
+    var scoreText : ^char := Itoa(score);
     DrawText(scoreText, 130, 20, 30, LIGHTGRAY);
     free(cast(^void, scoreText));
     DrawTexturePro(playerSprite, playerSpriteRect, playerRect, origin, 0.0, RAYWHITE);
     var i : int64 := 0;
     while i < 5 do
     begin
+      printString(@"Drawing item ");
+      printInteger(i);
+      printChar('\n');
       itemRect.x := itemPositions[i].x;
       itemRect.y := itemPositions[i].y;
-      DrawTexturePro(itemSprite, itemSpriteRect, itemRect, origin, 0.0, RAYWHITE);
+      origin.x := itemRect.width / 2.0;
+      origin.y := itemRect.height / 2.0;
+      DrawTexturePro(itemSprite, itemSpriteRect, itemRect, origin, itemPositions[i].rot, RAYWHITE);
       i := i + 1;
     end;
   EndDrawing();
@@ -210,8 +225,8 @@ begin
 
   itemSpriteRect.x := 0.0;
   itemSpriteRect.y := 0.0;
-  itemSpriteRect.width := 200.0;
-  itemSpriteRect.height := 248.0;
+  itemSpriteRect.width := 150.0;
+  itemSpriteRect.height := 186.0;
   printRectangle(itemSpriteRect);
 
   playerRect := playerSpriteRect;
@@ -222,7 +237,7 @@ begin
   var i : int64 := 0;
   while i < 5 do
   begin
-    itemPositions[i].x := randomFloat(0.0, width_float);
+    itemPositions[i].x := randomFloat(0.0, width_float - 20.0);
     itemPositions[i].y := height_float + 10.0;
     i := i + 1;
   end;

@@ -255,7 +255,7 @@ module Select = struct
     @> setters (k (List.map (fun (_, _, dest) -> dest) args))
 
   let pcopies clobber dests args rest =
-    if List.length dests > 0 then
+    if List.length dests > 0 || clobber <> [] then
       Target.with_clobber_regs
         (clobber
         |> List.map (fun r -> Target.Physical r)
@@ -1113,10 +1113,12 @@ let%expect_test "Fibonacci code generation" =
     label3(local=false)():
       sub 68any, 65any, #1
       pcopy [(69(%x0), 68any)]
+      pcopy []
       bl 70(%x0), 71(%x1), 72(%x2), 73(%x3), 74(%x4), 75(%x5), 76(%x6), 77(%x7), 78(%x8), 79(%x9), 80(%x10), 81(%x11), 82(%x12), 83(%x13), 84(%x14), 85(%x15), 86(%x16), 87(%x17), 88(%x18), 89(%x30), 90f(%d0), 91f(%d1), 92f(%d2), 93f(%d3), 94f(%d4), 95f(%d5), 96f(%d6), 97f(%d7), 98f(%d16), 99f(%d17), 100f(%d18), 101f(%d19), 102f(%d20), 103f(%d21), 104f(%d22), 105f(%d23), 106f(%d24), 107f(%d25), 108f(%d26), 109f(%d27), 110f(%d28), 111f(%d29), 112f(%d30), 113f(%d31), 69(%x0), fibonacci
       mov 67any, 70(%x0)
       sub 115any, 65any, #2
       pcopy [(116(%x0), 115any)]
+      pcopy []
       bl 117(%x0), 118(%x1), 119(%x2), 120(%x3), 121(%x4), 122(%x5), 123(%x6), 124(%x7), 125(%x8), 126(%x9), 127(%x10), 128(%x11), 129(%x12), 130(%x13), 131(%x14), 132(%x15), 133(%x16), 134(%x17), 135(%x18), 136(%x30), 137f(%d0), 138f(%d1), 139f(%d2), 140f(%d3), 141f(%d4), 142f(%d5), 143f(%d6), 144f(%d7), 145f(%d16), 146f(%d17), 147f(%d18), 148f(%d19), 149f(%d20), 150f(%d21), 151f(%d22), 152f(%d23), 153f(%d24), 154f(%d25), 155f(%d26), 156f(%d27), 157f(%d28), 158f(%d29), 159f(%d30), 160f(%d31), 116(%x0), fibonacci
       mov 114any, 117(%x0)
       add 162any, 67any, 114any
