@@ -36,20 +36,22 @@ extern var printChar : (char): void;
 extern var printInteger : (int32): void;
 extern var printSingle : (single): void;
 extern var printString : (^char): void;
-extern var InitWindow : (int64, int64, ^char): void;
+extern var InitWindow : (int32, int32, ^char): void;
 extern var CloseWindow : (): void;
-extern var SetTargetFPS : (int64): void;
+extern var SetTargetFPS : (int32): void;
 extern var WindowShouldClose : (): boolean;
 extern var BeginDrawing : (): void;
 extern var EndDrawing : (): void;
 extern var ClearBackground : (TColor): void;
-extern var DrawText : (^char, int64, int64, int64, TColor): void;
+extern var DrawText : (^char, int32, int32, int32, TColor): void;
 extern var LoadTexture : (^char): TTexture;
 extern var DrawTexturePro : (TTexture, TRectangle, TRectangle, TVector2, single, TColor): void;
 extern var IsKeyDown : (int32): boolean;
 extern var malloc : (int64): ^void;
 extern var free : (^void): void;
 extern var randomFloat : (single, single): single;
+extern var CheckCollisionRecs : (TRectangle, TRectangle): boolean;
+extern var MeasureText : (^char, int32): int32;
 
 procedure printTexture(texture: TTexture);
 begin
@@ -92,11 +94,12 @@ var
   itemSprite : TTexture;
   itemSpriteRect : TRectangle;
   itemPositions : array[0..5] of TItem;
-  width : int64;
-  height : int64;
+  width : int32;
+  height : int32;
   width_float: single;
   height_float: single;
   score : int64;
+  gameOver : boolean;
 
 function NumDigits(number: int64): int64;
 begin
@@ -131,39 +134,69 @@ end
 
 procedure UpdateGame();
 begin
-  if IsKeyDown(KEY_LEFT) then begin
-    playerRect.x := playerRect.x - 10.0;
-    if playerSpriteRect.width < 0.0 then begin
-      playerSpriteRect.width := 0.0 - playerSpriteRect.width;
-    end;
-  end;
-  if IsKeyDown(KEY_RIGHT) then begin
-    playerRect.x := playerRect.x + 10.0;
-    if playerSpriteRect.width > 0.0 then begin
-      playerSpriteRect.width := 0.0 - playerSpriteRect.width;
-    end;
-  end;
-  var i : int64 := 0;
-  while i < 5 do
+  var itemRect : TRectangle;
+  itemRect := itemSpriteRect;
+  if not gameOver then
   begin
-    printString(@"Updating item ");
-    printInteger(i);
-    printChar('\n');
-    itemPositions[i].y := itemPositions[i].y + 3.0;
-    itemPositions[i].rot := itemPositions[i].rot + 2.0;
-    var chanceRespawn : single := randomFloat(0.0, 100.0);
-    if itemPositions[i].y > height_float + 186.0 / 2.0 and chanceRespawn <= 10.0 then
-    begin
-      itemPositions[i].x := randomFloat(0.0, width_float - 20.0);
-      itemPositions[i].y := 0.0 - 300.0;
-      printString(@"Respawning to x: ");
-      printSingle(itemPositions[i].x);
-      printString(@" and y: ");
-      printSingle(itemPositions[i].y);
-      printChar('\n');
+    if IsKeyDown(KEY_LEFT) then begin
+      playerRect.x := playerRect.x - 10.0;
+      if playerSpriteRect.width < 0.0 then begin
+        playerSpriteRect.width := 0.0 - playerSpriteRect.width;
+      end;
     end;
-    i := i + 1;
+    if IsKeyDown(KEY_RIGHT) then begin
+      playerRect.x := playerRect.x + 10.0;
+      if playerSpriteRect.width > 0.0 then begin
+        playerSpriteRect.width := 0.0 - playerSpriteRect.width;
+      end;
+    end;
+    var i : int64 := 0;
+    while i < 5 do
+    begin
+      printString(@"Updating item ");
+      printInteger(i);
+      printChar('\n');
+      itemPositions[i].y := itemPositions[i].y + 3.0;
+      itemPositions[i].rot := itemPositions[i].rot + 2.0;
+      itemRect.x := itemPositions[i].x;
+      itemRect.y := itemPositions[i].y;
+      itemRect.height := 150.0;
+      if CheckCollisionRecs(playerRect, itemRect) then
+      begin
+        score := score + 10;
+        itemPositions[i].x := randomFloat(0.0, width_float - 20.0);
+        itemPositions[i].y := 0.0 - 300.0;
+        printString(@"Respawning to x: ");
+        printSingle(itemPositions[i].x);
+        printString(@" and y: ");
+        printSingle(itemPositions[i].y);
+        printChar('\n');
+      end
+      else if itemPositions[i].y > height_float then
+      begin
+        gameOver := true;
+      end;
+      i := i + 1;
+    end;
+  end
+  else begin
+    var i : int64 := 0;
+    while i < 5 do
+    begin
+      itemPositions[i].y := 0.0 - 300.0;
+      i := i + 1;
+    end;
   end;
+end
+
+procedure DrawTextMiddle(text: ^char, size: int32, color: TColor);
+begin
+  var middleX : int32 := width / 2;
+  var middleY : int32 := height / 2;
+  var textSizeX : int32 := MeasureText(text, size);
+  var startX : int32 := (width - textSizeX) / 2;
+  var startY : int32 := (height - size) / 2;
+  DrawText(text, startX, startY, size, color);
 end
 
 procedure DrawGame();
@@ -182,18 +215,22 @@ begin
     DrawText(scoreText, 130, 20, 30, LIGHTGRAY);
     free(cast(^void, scoreText));
     DrawTexturePro(playerSprite, playerSpriteRect, playerRect, origin, 0.0, RAYWHITE);
-    var i : int64 := 0;
-    while i < 5 do
-    begin
-      printString(@"Drawing item ");
-      printInteger(i);
-      printChar('\n');
-      itemRect.x := itemPositions[i].x;
-      itemRect.y := itemPositions[i].y;
-      origin.x := itemRect.width / 2.0;
-      origin.y := itemRect.height / 2.0;
-      DrawTexturePro(itemSprite, itemSpriteRect, itemRect, origin, itemPositions[i].rot, RAYWHITE);
-      i := i + 1;
+    if gameOver then
+      DrawTextMiddle(@"GAME OVER", 50, LIGHTGRAY)
+    else begin
+      var i : int64 := 0;
+      while i < 5 do
+      begin
+        printString(@"Drawing item ");
+        printInteger(i);
+        printChar('\n');
+        itemRect.x := itemPositions[i].x;
+        itemRect.y := itemPositions[i].y;
+        origin.x := itemRect.width / 2.0;
+        origin.y := itemRect.height / 2.0;
+        DrawTexturePro(itemSprite, itemSpriteRect, itemRect, origin, itemPositions[i].rot, RAYWHITE);
+        i := i + 1;
+      end;
     end;
   EndDrawing();
 end
@@ -215,7 +252,8 @@ begin
   height := 600;
   width_float := 800.0;
   height_float := 600.0;
-  score := 100;
+  score := 0;
+  gameOver := false;
 
   playerSpriteRect.x := 0.0;
   playerSpriteRect.y := 0.0;
@@ -238,7 +276,7 @@ begin
   while i < 5 do
   begin
     itemPositions[i].x := randomFloat(0.0, width_float - 20.0);
-    itemPositions[i].y := height_float + 10.0;
+    itemPositions[i].y := 0.0 - 300.0;
     i := i + 1;
   end;
 

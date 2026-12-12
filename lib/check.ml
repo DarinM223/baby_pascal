@@ -196,7 +196,7 @@ let rec check_expr ?(inside_selector = false) genv venv fenv = function
           ( f,
             List.map (fun (t, x) -> widen_expression t x) (List.combine xs' xs)
           ) )
-    | _ -> failwith "Different args"
+    | _ -> failwith @@ Format.asprintf "Different args for function %s" f
     | exception Not_found ->
       let handle_function xs' ret : Typed.expr =
         ( ret,
@@ -343,8 +343,8 @@ let rec check_stmt genv venv fenv = function
   | Call (f, xs) ->
     let xs = List.map (check_expr genv venv fenv) xs in
     begin match M.find f fenv with
-    | xs', None when List.map fst xs = xs' -> (venv, Call (f, xs))
-    | _ -> failwith "Different args"
+    | xs', None when args_equal (List.map fst xs) xs' -> (venv, Call (f, xs))
+    | _ -> failwith @@ Format.asprintf "Different args for function %s" f
     | exception Not_found ->
       let handle_function xs' : typ M.t * Typed.stmt =
         ( venv,
