@@ -24,16 +24,17 @@ let compile_shared lower_isa program =
   let rec round (module Dom : Dominator.S with type label = Normalize.Cfg.label)
       args cfg =
     let cfg, changed = Deadcode.M.deadcode cfg in
-    let cfg, changed' =
+    let cfg, recalculate_dominators, changed' =
       let block_args = Constprop.block_args cfg in
-      Constprop.constprop block_args args cfg
+      let cfg', changed = Constprop.constprop block_args args cfg in
+      (cfg', Normalize.Cfg.Blocks.(cardinal cfg' <> cardinal cfg), changed)
     in
-    let cfg, recalculate_dominators = Constprop.remove_empty_blocks cfg in
+    let cfg, recalculate_dominators' = Constprop.remove_empty_blocks cfg in
     (* Avoid recalculating dominators unless the previous passes changed it
        Dominators are currently used only at the block level, so only deleting
        blocks will require a recalculation. *)
     let dom =
-      if recalculate_dominators then
+      if recalculate_dominators || recalculate_dominators' then
         let extra = Normalize.Cfg.precalculate_edges cfg in
         let module Extra = (val extra) in
         let module Dom = Dominator.Make (Normalize.Cfg) (Extra) in

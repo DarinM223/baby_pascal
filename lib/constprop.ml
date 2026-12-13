@@ -191,7 +191,7 @@ let constprop (block_args : OperandSet.t NameMap.t)
     | Target.Const c -> Defined c
     | Target.Reg (_, r) ->
       (try NameMap.find r a.mapping with Not_found -> NeverDefined)
-    | _ -> NeverDefined
+    | Target.Label _ -> OverDefined
   in
   let add_mapping a res = function
     | Some v -> { a with mapping = NameMap.add res v a.mapping }
