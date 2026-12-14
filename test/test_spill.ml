@@ -162,6 +162,9 @@ let test_loops () =
   let module Spill =
     X86Spill.Make (Loop) (NextUseDistances)
       (struct
+        let is_call_pcopy instr =
+          instr.X86.Target.instr = "pcopy"
+          && not (X86.Target.RegSet.is_empty instr.clobber_regs)
         let matches r = X86.Target.Reg.reg_class r = X86.Target.Int
         let k = 16
         let next_use_distances = next_use_distances

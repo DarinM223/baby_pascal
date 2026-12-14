@@ -384,6 +384,9 @@ module Make
          and type Dom.uid = G.uid)
     (NextUseDistances : NextUseDistances.S with module G = G)
     (M : sig
+      val is_call_pcopy : Target.instr -> bool
+      (** True if a instruction is a pcopy inserted before an instruction *)
+
       val matches : Target.reg -> bool
       val k : int
       val next_use_distances : NextUseDistances.distances
@@ -589,56 +592,90 @@ struct
       | G.Label ((uid, _), info) ->
         (uid, RegSet.(union w (filter M.matches (of_list info.args))))
     in
-    let rec go instr_num w s = function
+    let rec handle_instruction ~head ~instr_uses ~instr_defs ~add_head ~tail
+        instr_num w s =
+      let r = RegSet.(diff (filter M.matches instr_uses) w) in
+      Logs.debug (fun m -> m "R: %a\n" (RegSet.pp Target.pp_reg) r);
+      (* todo: just use RegSet.union r ? *)
+      let w, s =
+        RegSet.fold
+          (fun use (w, s) -> (RegSet.add use w, RegSet.add use s))
+          r (w, s)
+      in
+      Logs.debug (fun m ->
+          m "W after adding uses in block %d: %s\n"
+            G.(id (zip zblock))
+            ([%show: G.regs] (RegSet.elements w)));
+      let head, { w; s } =
+        limit ~add_spills state { w; s } uid instr_num head M.k
+      in
+      (* add reloads for vars in r *)
+      let head =
+        if add_spills then
+          RegSet.fold
+            (fun var head ->
+              Logs.debug (fun m -> m "Reloading %a\n" Target.pp_reg var);
+              (* todo: look into why it tries to reload variables that haven't been spilled
+                 could be because of r being calculated incorrectly *)
+              try
+                let instr = reload state var in
+                G.Head (head, Instruction instr)
+              with Not_found -> head)
+            (RegSet.filter is_valid_vreg r)
+            head
+        else head
+      in
+      let head = add_head head in
+      let w = RegSet.(union w (filter M.matches instr_defs)) in
+      let next_instr_num, next_defs =
+        let rec loop instr_num = function
+          | G.Tail (Instruction pcopy, tail) when M.is_call_pcopy pcopy ->
+            loop (instr_num + 1) tail
+          | G.Tail (Instruction next, _) ->
+            (instr_num, RegSet.(cardinal (filter M.matches (Target.defs next))))
+          | Last _ -> (instr_num, 0)
+        in
+        loop (instr_num + 1) tail
+      in
+      (* provide room for definitions of next instruction *)
+      (* measured from previous instruction because the next instruction's
+         uses don't matter when writing to result registers *)
+      let head, { w; s } =
+        limit ~add_spills state { w; s } uid next_instr_num head
+          (Int.max 0 (M.k - next_defs))
+      in
+      go (instr_num + 1) w s (head, tail)
+    and go instr_num w s = function
+      | head, G.Tail (Instruction pcopy1, tail) when M.is_call_pcopy pcopy1 ->
+        let rec loop ~instr_num ~instr_uses ~instr_defs ~add_head = function
+          | G.Tail (Instruction pcopy2, tail) when M.is_call_pcopy pcopy2 ->
+            loop
+              ~instr_uses:(Target.RegSet.union instr_uses (Target.uses pcopy2))
+              ~instr_defs:(Target.RegSet.union instr_defs (Target.defs pcopy2))
+              ~add_head:(fun head -> G.Head (add_head head, Instruction pcopy2))
+              ~instr_num:(instr_num + 1) tail
+          | G.Tail (Instruction call, tail) ->
+            Logs.debug (fun m -> m "Call Instr: %a\n" Target.pp_instr call);
+            let instr_uses =
+              Target.RegSet.(
+                union (diff (Target.uses call) instr_defs) instr_uses)
+            in
+            let instr_defs = Target.defs call in
+            handle_instruction ~head ~instr_uses ~instr_defs
+              ~add_head:(fun head -> G.Head (add_head head, Instruction call))
+              ~tail instr_num w s
+          | G.Last _ -> failwith "Expected instruction after bundled pcopies"
+        in
+        loop ~instr_num:(instr_num + 1) ~instr_uses:(Target.uses pcopy1)
+          ~instr_defs:(Target.defs pcopy1)
+          ~add_head:(fun head -> G.Head (head, Instruction pcopy1))
+          tail
       | head, G.Tail (Instruction instr, tail) ->
         Logs.debug (fun m -> m "Instr: %a\n" Target.pp_instr instr);
-        let r = RegSet.(diff (filter M.matches (Target.uses instr)) w) in
-        Logs.debug (fun m -> m "R: %a\n" (RegSet.pp Target.pp_reg) r);
-        (* todo: just use RegSet.union r ? *)
-        let w, s =
-          RegSet.fold
-            (fun use (w, s) -> (RegSet.add use w, RegSet.add use s))
-            r (w, s)
-        in
-        Logs.debug (fun m ->
-            m "W after adding uses in block %d: %s\n"
-              G.(id (zip zblock))
-              ([%show: G.regs] (RegSet.elements w)));
-        let head, { w; s } =
-          limit ~add_spills state { w; s } uid instr_num head M.k
-        in
-        (* add reloads for vars in r *)
-        let head =
-          if add_spills then
-            RegSet.fold
-              (fun var head ->
-                Logs.debug (fun m -> m "Reloading %a\n" Target.pp_reg var);
-                (* todo: look into why it tries to reload variables that haven't been spilled
-                   could be because of r being calculated incorrectly *)
-                try
-                  let instr = reload state var in
-                  G.Head (head, Instruction instr)
-                with Not_found -> head)
-              (RegSet.filter is_valid_vreg r)
-              head
-          else head
-        in
-        let head = G.Head (head, Instruction instr) in
-        let w = RegSet.(union w (filter M.matches (Target.defs instr))) in
-        let next_defs =
-          match tail with
-          | G.Tail (Instruction next, _) ->
-            RegSet.(cardinal (filter M.matches (Target.defs next)))
-          | Last _ -> 0
-        in
-        (* provide room for definitions of next instruction *)
-        (* measured from previous instruction because the next instruction's
-           uses don't matter when writing to result registers *)
-        let head, { w; s } =
-          limit ~add_spills state { w; s } uid (instr_num + 1) head
-            (Int.max 0 (M.k - next_defs))
-        in
-        go (instr_num + 1) w s (head, tail)
+        handle_instruction ~head ~instr_uses:(Target.uses instr)
+          ~instr_defs:(Target.defs instr)
+          ~add_head:(fun head -> G.Head (head, Instruction instr))
+          ~tail instr_num w s
       | head, G.Last l ->
         let handle_instruction instr =
           let r = RegSet.(diff (filter M.matches (Target.uses instr)) w) in
@@ -784,6 +821,9 @@ module X86 (RegClass : RegClass with module Target = X86.Target) = struct
         (struct
           include Matches
           include RegClass
+          let is_call_pcopy instr =
+            instr.Target.instr = "pcopy"
+            && not (Target.RegSet.is_empty instr.clobber_regs)
           let next_use_distances = next_use_distances
           let liveness = liveness
         end) in
@@ -843,6 +883,9 @@ module Arm (RegClass : RegClass with module Target = Arm.Target) = struct
         (struct
           include Matches
           include RegClass
+          let is_call_pcopy instr =
+            instr.Target.instr = "pcopy"
+            && not (Target.RegSet.is_empty instr.clobber_regs)
           let next_use_distances = next_use_distances
           let liveness = liveness
         end) in
