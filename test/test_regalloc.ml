@@ -648,6 +648,110 @@ let test_register_shuffle7 () =
   check_result_state ~extra_curr_live ~uses ~defs ~extra_clobbered_regs
     ~old_vregs ~vregs ~init_state ~result_state
 
+(* Tests backedge phi copy that forms a chain of three registers. *)
+let test_phi_copy_chain () =
+  (* body's backedge passes rsi, r13 and rbx to the header's phi registers rbx, r14 and r13. *)
+  let cfg =
+    let open X86.Target in
+    let open X86.Cfg in
+    unfocus
+    @@ branch ~args:[] (1, "loop")
+    @@ label
+         ~args:(List.map (fun r -> Physical r) X86.Regs.[ rbx; r14; r13 ])
+         (1, "loop")
+    @@ cbranch ~args:[] Graph.Cond.EQ ~ifso:(2, "body") ~ifnot:(3, "exit")
+    @@ label ~args:[] (2, "body")
+    @@ branch
+         ~args:(List.map (fun r -> Reg (Physical r)) X86.Regs.[ rsi; r13; rbx ])
+         (1, "loop")
+    @@ label ~args:[] (3, "exit")
+    @@ exit @@ focus_entry empty
+  in
+  let extra = X86.Cfg.precalculate_edges cfg in
+  let module Dom = Dominator.Make (X86.Cfg) ((val extra)) in
+  let select_state = Select_x86.State.init () in
+  let module RegClass = struct
+    module Target = X86.Target
+    let reg_class = X86.Target.Int
+    let k = 16
+  end in
+  let module X86Spill = Spill.X86 (RegClass) in
+  let liveness =
+    X86.Target.
+      {
+        X86Spill.Liveness.live_in = (fun _ -> RegSet.empty);
+        live_out = (fun _ -> RegSet.empty);
+        used_in_block = (fun _ -> RegSet.empty);
+        dies = (fun _ _ -> None);
+        max_register_pressure = (fun _ -> 0);
+      }
+  in
+  let module Regalloc =
+    Regalloc.Make (X86.Target) (X86.Cfg) (Select_x86.State) (X86Spill.Liveness)
+      (Dom)
+      (X86Spill.Matches)
+  in
+  let state =
+    Regalloc.init_state ~select_state ~num_vars:0 ~regs
+      ~block_execution_frequency:(Fun.const 1.) ~liveness
+  in
+  let idx reg = find_reg_index regs (X86.Target.Physical reg) in
+  (* the buggy code only added the reverse copy when the phi register was
+     occupied, so mark the two phi destinations that are occupied. *)
+  CCBV.set state.occupied (idx X86.Regs.r13);
+  CCBV.set state.occupied (idx X86.Regs.r14);
+  let cfg =
+    Regalloc.implement_phi_copies state cfg ~src:(Dom.position_of_uid 2)
+      ~dest:(Dom.position_of_uid 1)
+  in
+  (* collect the inserted parallel copies in execution order. *)
+  let pcopys =
+    let (_, tail), _ = X86.Cfg.focus 2 cfg in
+    let rec go = function
+      | X86.Cfg.Last _ -> []
+      | Tail (Instruction instr, tail) -> instr :: go tail
+    in
+    List.filter X86.Target.is_pcopy (go tail)
+  in
+  (* interpret the parallel copies to see which value each register ends up holding. *)
+  let init = List.map (fun r -> (r, r)) X86.Regs.int_regs in
+  let apply_pcopy state pcopy =
+    let updates =
+      List.map2
+        (fun dest src ->
+          let dest =
+            match X86.Target.destruct_reg dest with
+            | Some (Physical dest) -> dest
+            | _ -> failwith "phi chain test: invalid destination"
+          in
+          let src =
+            match X86.Target.destruct_reg src with
+            | Some (Physical src) -> src
+            | _ -> failwith "phi chain test: invalid source"
+          in
+          (dest, List.assoc src state))
+        (X86.Target.dests pcopy) (X86.Target.srcs pcopy)
+    in
+    List.map
+      (fun (r, v) ->
+        match List.assoc_opt r updates with
+        | Some v -> (r, v)
+        | None -> (r, v))
+      state
+  in
+  let final = List.fold_left apply_pcopy init pcopys in
+  let check_move dest src =
+    check
+      X86.Target.(testable pp_physical_reg equal_physical_reg)
+      (Format.asprintf "expected %a to hold the old value of %a"
+         X86.Target.pp_reg (X86.Target.Physical dest) X86.Target.pp_reg
+         (X86.Target.Physical src))
+      src (List.assoc dest final)
+  in
+  check_move X86.Regs.r13 X86.Regs.rbx;
+  check_move X86.Regs.r14 X86.Regs.r13;
+  check_move X86.Regs.rbx X86.Regs.rsi
+
 let _ =
   let _ = Random.set_state (Random.get_state ()) in
   Logs.set_reporter (Logs_fmt.reporter ());
@@ -672,5 +776,6 @@ let _ =
              `Quick test_register_shuffle6
         :: test_case "multiple uses with same register" `Quick
              test_register_shuffle7
+        :: test_case "backedge phi copy is a chain" `Quick test_phi_copy_chain
         :: randomized );
     ]

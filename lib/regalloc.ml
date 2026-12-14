@@ -610,11 +610,6 @@ struct
                     state.regs.(arg_reg_idx) Target.pp_reg
                     state.regs.(phi_reg_idx));
               permutations.(phi_reg_idx) <- arg_reg_idx;
-              (* if phi is occupied, swap it with arg_reg *)
-              (* todo: check if correct *)
-              if CCBV.get state.occupied phi_reg_idx then begin
-                permutations.(arg_reg_idx) <- phi_reg_idx
-              end;
               Target.reg (Physical phi_reg) :: args
             end
             else arg :: args
