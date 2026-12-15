@@ -23,7 +23,7 @@ struct
     let use_factor = 1.
     let def_factor = 1.
     let neighbor_factor = 0.2
-    let aff_should_be_same = 0.5
+    let aff_should_be_same = 10_000.
     let aff_phi = 1.
   end
 
