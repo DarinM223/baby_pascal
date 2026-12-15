@@ -832,14 +832,21 @@ module X86 (RegClass : RegClass with module Target = X86.Target) = struct
     let module Reconstruct = Reconstruct.Make (X86.Target) (X86.Cfg) (Loop.Dom)
     in
     let reconstruct_copies reg graph =
-      if not (Matches.matches reg) then graph
-      else begin
+      match reg with
+      | X86.Target.Virtual _ when Matches.matches reg ->
         let copies = Spill'.RegHashtbl.find_all spill_state.copies reg in
         let def_blocks =
           List.map
             (fun r ->
-              ( Deadcode.IntHashtbl.find spill_state.select_state.vreg_block
-                  (X86.Target.index r),
+              ( begin try
+                  Deadcode.IntHashtbl.find spill_state.select_state.vreg_block
+                    (X86.Target.index r)
+                with Not_found ->
+                  failwith
+                  @@ Format.asprintf
+                       "Cannot find virtual register for register %a"
+                       X86.Target.pp_reg r
+                end,
                 r ))
             (reg :: copies)
         in
@@ -852,7 +859,7 @@ module X86 (RegClass : RegClass with module Target = X86.Target) = struct
             spill_state.select_state.fresh_vreg RegClass.reg_class
               (X86.Target.Reg.width reg))
           (List.hd def_blocks) (List.tl def_blocks) graph
-      end
+      | _ -> graph
     in
     let reconstruct_regs =
       X86.Target.RegSet.of_list (Spill'.RegHashtbl.keys_list spill_state.copies)
@@ -894,24 +901,34 @@ module Arm (RegClass : RegClass with module Target = Arm.Target) = struct
     let module Reconstruct = Reconstruct.Make (Arm.Target) (Arm.Cfg) (Loop.Dom)
     in
     let reconstruct_copies reg graph =
-      let copies = Spill'.RegHashtbl.find_all spill_state.copies reg in
-      let def_blocks =
-        List.map
-          (fun r ->
-            ( Deadcode.IntHashtbl.find spill_state.select_state.vreg_block
-                (Arm.Target.index r),
-              r ))
-          (reg :: copies)
-      in
-      (* Pruning uses the old liveness info before spilling, so it
-         may create extra phis, but it is better than recomputing liveness
-         again since liveness has to be recomputed again for register allocation. *)
-      Reconstruct.reconstruct
-        (fun y a -> Arm.Target.RegSet.mem a (liveness.live_in y))
-        (fun () ->
-          spill_state.select_state.fresh_vreg RegClass.reg_class
-            (Arm.Target.Reg.width reg))
-        (List.hd def_blocks) (List.tl def_blocks) graph
+      match reg with
+      | Arm.Target.Virtual _ when Matches.matches reg ->
+        let copies = Spill'.RegHashtbl.find_all spill_state.copies reg in
+        let def_blocks =
+          List.map
+            (fun r ->
+              ( begin try
+                  Deadcode.IntHashtbl.find spill_state.select_state.vreg_block
+                    (Arm.Target.index r)
+                with Not_found ->
+                  failwith
+                  @@ Format.asprintf
+                       "Cannot find virtual register for register %a"
+                       Arm.Target.pp_reg r
+                end,
+                r ))
+            (reg :: copies)
+        in
+        (* Pruning uses the old liveness info before spilling, so it
+           may create extra phis, but it is better than recomputing liveness
+           again since liveness has to be recomputed again for register allocation. *)
+        Reconstruct.reconstruct
+          (fun y a -> Arm.Target.RegSet.mem a (liveness.live_in y))
+          (fun () ->
+            spill_state.select_state.fresh_vreg RegClass.reg_class
+              (Arm.Target.Reg.width reg))
+          (List.hd def_blocks) (List.tl def_blocks) graph
+      | _ -> graph
     in
     let reconstruct_regs =
       Arm.Target.RegSet.of_list (Spill'.RegHashtbl.keys_list spill_state.copies)

@@ -534,7 +534,8 @@ module Select = struct
                 ~int_args:(Reg slot_ptr :: int_args) ~float_dests ~float_args
                 ~int_param_idx:(int_param_idx + 1) ~float_param_idx k args
             in
-            let handle_regs ~int_param_idx ~float_param_idx regs offsets =
+            let handle_regs ~int_dests ~int_args ~float_dests ~float_args
+                ~int_param_idx ~float_param_idx regs offsets =
               (* reg <- offset(arg') where offset starts at 0 and increments by 8 *)
               let build_arg_reg, arg_reg = load_label_or_reg state arg' in
               let k tail =
@@ -558,6 +559,13 @@ module Select = struct
               build_args ~int_dests ~int_args ~float_dests ~float_args
                 ~int_param_idx ~float_param_idx k args
             in
+            let arg_of_call_conv = function
+              | Reg
+                  (Virtual { reg_constr = { contents = UsePhysical phys }; _ })
+                ->
+                Reg (Physical phys)
+              | _ -> Imm 0
+            in
             begin match is_homogeneous_aggregate fields with
             | None ->
               let typ_size = Ast.sizeof typ in
@@ -567,18 +575,21 @@ module Select = struct
                   (typ_size / 8) + if typ_size mod 8 = 0 then 0 else 1
                 in
                 let offsets = List.init chunks (fun i -> i * 8) in
-                let rec build_regs int_param_idx float_param_idx acc = function
-                  | 0 -> (int_param_idx, float_param_idx, List.rev acc)
+                let rec build_regs ~int_dests ~int_args ~int_param_idx acc =
+                  function
+                  | 0 -> (int_dests, int_args, int_param_idx, List.rev acc)
                   | n ->
-                    let arg =
+                    let dest =
                       call_conv ~on_stack:ignore_stack state width Int
                         int_param_idx
                     in
-                    build_regs (int_param_idx + 1) float_param_idx (arg :: acc)
-                      (n - 1)
+                    let arg = arg_of_call_conv dest in
+                    build_regs ~int_dests:(dest :: int_dests)
+                      ~int_args:(arg :: int_args)
+                      ~int_param_idx:(int_param_idx + 1) (dest :: acc) (n - 1)
                 in
-                let int_param_idx, float_param_idx, regs =
-                  build_regs int_param_idx float_param_idx [] chunks
+                let int_dests, int_args, int_param_idx, regs =
+                  build_regs ~int_dests ~int_args ~int_param_idx [] chunks
                 in
                 (* Use ignore_stack so that new stack slots aren't created,
                  and we can check if we ran out of registers by seeing if
@@ -590,24 +601,29 @@ module Select = struct
                       | _ -> false)
                     regs
                 then handle_memory ()
-                else handle_regs ~int_param_idx ~float_param_idx regs offsets
+                else
+                  handle_regs ~int_dests ~int_args ~float_dests ~float_args
+                    ~int_param_idx ~float_param_idx regs offsets
             | Some (typ, offsets) ->
               let width = width_of_typ typ in
               (* get registers for homogenous aggregate
                  if some are stack slots then handle memory *)
-              let rec build_regs int_param_idx float_param_idx acc = function
-                | 0 -> (int_param_idx, float_param_idx, List.rev acc)
+              let rec build_regs ~float_dests ~float_args ~float_param_idx acc =
+                function
+                | 0 -> (float_dests, float_args, float_param_idx, List.rev acc)
                 | n ->
-                  let arg =
+                  let dest =
                     Target.subst_reg_operand (Target.Reg.lower_to_width width)
                     @@ call_conv ~on_stack:ignore_stack state width Float
                          float_param_idx
                   in
-                  build_regs int_param_idx (float_param_idx + 1) (arg :: acc)
-                    (n - 1)
+                  let arg = arg_of_call_conv dest in
+                  build_regs ~float_dests:(dest :: float_dests)
+                    ~float_args:(arg :: float_args)
+                    ~float_param_idx:(float_param_idx + 1) (dest :: acc) (n - 1)
               in
-              let int_param_idx, float_param_idx, regs =
-                build_regs int_param_idx float_param_idx []
+              let float_dests, float_args, float_param_idx, regs =
+                build_regs ~float_dests ~float_args ~float_param_idx []
                   (List.length offsets)
               in
               (* Use ignore_stack so that new stack slots aren't created,
@@ -620,7 +636,9 @@ module Select = struct
                     | _ -> false)
                   regs
               then handle_memory ()
-              else handle_regs ~int_param_idx ~float_param_idx regs offsets
+              else
+                handle_regs ~int_dests ~int_args ~float_dests ~float_args
+                  ~int_param_idx ~float_param_idx regs offsets
             end
           | _ ->
             let clz = reg_class_of_operand arg in

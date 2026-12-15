@@ -603,7 +603,8 @@ module Select = struct
               build_args ~int_dests ~int_args ~float_dests ~float_args
                 ~int_param_idx ~float_param_idx k args
             in
-            let handle_regs int_param_idx float_param_idx regs =
+            let handle_regs ~int_dests ~int_args ~float_dests ~float_args
+                ~int_param_idx ~float_param_idx regs =
               (* reg <- offset(arg') where offset starts at 0 and increments by 8 *)
               let build_arg_reg, arg_reg = load_label_or_reg state arg' in
               let k tail =
@@ -626,40 +627,59 @@ module Select = struct
               build_args ~int_dests ~int_args ~float_dests ~float_args
                 ~int_param_idx ~float_param_idx k args
             in
+            let arg_of_call_conv = function
+              | Reg
+                  (Virtual { reg_constr = { contents = UsePhysical phys }; _ })
+                ->
+                Reg (Physical phys)
+              | _ -> Imm 0
+            in
             begin match classify_struct fields with
             | Registers chunks ->
               let chunks = Array.to_list chunks in
-              let rec build_regs int_param_idx float_param_idx acc = function
+              let rec build_regs ~int_dests ~int_args ~float_dests ~float_args
+                  ~int_param_idx ~float_param_idx acc = function
                 | INTEGER :: rest ->
-                  let r =
+                  let dest =
                     call_conv ~on_stack:ignore_stack state width Int
                       int_param_idx
                   in
-                  build_regs (int_param_idx + 1) float_param_idx (r :: acc) rest
+                  let arg = arg_of_call_conv dest in
+                  build_regs ~int_dests:(dest :: int_dests)
+                    ~int_args:(arg :: int_args) ~float_dests ~float_args
+                    ~int_param_idx:(int_param_idx + 1) ~float_param_idx
+                    (dest :: acc) rest
                 | SSE :: rest ->
-                  let r =
+                  let dest =
                     call_conv ~on_stack:ignore_stack state width Float
                       float_param_idx
                   in
-                  build_regs int_param_idx (float_param_idx + 1) (r :: acc) rest
+                  let arg = arg_of_call_conv dest in
+                  build_regs ~int_dests ~int_args
+                    ~float_dests:(dest :: float_dests)
+                    ~float_args:(arg :: float_args) ~int_param_idx
+                    ~float_param_idx:(float_param_idx + 1) (dest :: acc) rest
                 | NO_CLASS :: rest ->
-                  build_regs int_param_idx float_param_idx acc rest
-                | [] -> (int_param_idx, float_param_idx, List.rev acc)
+                  build_regs ~int_dests ~int_args ~float_dests ~float_args
+                    ~int_param_idx ~float_param_idx acc rest
+                | [] ->
+                  let regs = List.rev acc in
+                  (* Using ignore_stack so that new stack slots aren't created,
+                     and we can check if we ran out of registers by seeing if
+                     the result has any stack slots *)
+                  if
+                    List.exists
+                      (function
+                        | StackSlot _ -> true
+                        | _ -> false)
+                      regs
+                  then handle_memory ()
+                  else
+                    handle_regs ~int_dests ~int_args ~float_dests ~float_args
+                      ~int_param_idx ~float_param_idx regs
               in
-              let int_param_idx', float_param_idx', regs =
-                build_regs int_param_idx float_param_idx [] chunks
-              in
-              (* Using ignore_stack so that new stack slots aren't created,
-                 and we can check if we ran out of registers by seeing if
-                 the result has any stack slots *)
-              if
-                List.exists
-                  (function
-                    | StackSlot _ -> true
-                    | _ -> false)
-                  regs
-              then handle_memory ()
-              else handle_regs int_param_idx' float_param_idx' regs
+              build_regs ~int_dests ~int_args ~float_dests ~float_args
+                ~int_param_idx ~float_param_idx [] chunks
             | Memory -> handle_memory ()
             end
           | _ ->
