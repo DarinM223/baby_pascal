@@ -118,14 +118,10 @@ module Select = struct
       | _ -> None
     with Failed -> None
 
-  let reg_class_of_type = function
-    | Ast.TDouble | TSingle -> Target.Float
-    | _ -> Target.Int
-
   let rec reg_class_of_operand : Undag.Target.operand -> Target.reg_class =
     function
-    | Undag.Target.Reg (typ, _) -> reg_class_of_type typ
-    | Label (typ, _, _) -> reg_class_of_type typ
+    | Undag.Target.Reg (typ, _) -> Target.reg_class_of_type typ
+    | Label (typ, _, _) -> Target.reg_class_of_type typ
     | Instr instr ->
       let reg_class =
         fst

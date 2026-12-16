@@ -43,6 +43,9 @@ module Target = struct
     | Int
     | Float
   [@@deriving eq]
+  let reg_class_of_type = function
+    | Ast.TDouble | TSingle -> Float
+    | _ -> Int
   let pp_reg_class fmt = function
     | Int -> Format.fprintf fmt ""
     | Float -> Format.fprintf fmt "f"
@@ -367,6 +370,7 @@ module Target = struct
       List.exists
         (function
           | Reg reg when Reg.reg_class reg = Float -> true
+          | Label { typ; _ } when reg_class_of_type typ = Float -> true
           | _ -> false)
         args
     in

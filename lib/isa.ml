@@ -1,5 +1,7 @@
 module type Target = sig
   type reg_class [@@deriving show, eq]
+  val reg_class_of_type : Ast.typ -> reg_class
+
   type physical_reg [@@deriving show, eq]
   type reg_constr =
     | Any

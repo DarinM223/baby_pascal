@@ -129,7 +129,7 @@ let cleanup (state : Select_x86.State.t) (tmp_int : Target.physical_reg)
   let reg_class_of_operand = function
     | Target.Imm _ -> Target.Int
     | Reg reg -> Target.Reg.reg_class reg
-    | Label { typ; _ } -> Select_x86.Select.reg_class_of_type typ
+    | Label { typ; _ } -> Target.reg_class_of_type typ
     | _ -> Int
   in
   let width_of_operand = function
@@ -207,10 +207,11 @@ let cleanup (state : Select_x86.State.t) (tmp_int : Target.physical_reg)
         @> Cfg.Last (Branch (Target.goto l2 [], l2))
       | Cfg.Last
           (CBranch
-             ( ({ instr; uses = _ :: _ :: first_use :: uses; defs; _ } as i),
+             ( ({ instr; uses = l :: _ :: first_use :: uses; defs; _ } as i),
                l1,
                l2 ))
-        when List.exists (fun (_, i) -> i = instr) Target.int_cond_mapping ->
+        when reg_class_of_operand l = Int
+             && List.exists (fun (_, i) -> i = instr) Target.int_cond_mapping ->
         List.iter record_operand (first_use :: uses);
         List.iter record_operand defs;
         let tail, _ = Target.fold_uses (lower_jump_label [ l1; l2 ]) Fun.id i in

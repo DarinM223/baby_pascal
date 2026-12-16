@@ -47,7 +47,7 @@ let cleanup (state : Select_arm.State.t) (int_tmp1 : Target.physical_reg)
   let reg_class_of_operand = function
     | Target.Imm _ -> Target.Int
     | Reg reg -> Target.Reg.reg_class reg
-    | Label { typ; _ } -> Select_arm.Select.reg_class_of_type typ
+    | Label { typ; _ } -> Target.reg_class_of_type typ
     | _ -> Int
   in
   let width_of_operand = function

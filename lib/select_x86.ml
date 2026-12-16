@@ -123,14 +123,10 @@ module Select = struct
     if typ_size > 16 then Memory
     else Registers (classify_chunks typ_size fields)
 
-  let reg_class_of_type = function
-    | Ast.TDouble | TSingle -> Target.Float
-    | _ -> Target.Int
-
   let rec reg_class_of_operand : Undag.Target.operand -> Target.reg_class =
     function
-    | Undag.Target.Reg (typ, _) -> reg_class_of_type typ
-    | Label (typ, _, _) -> reg_class_of_type typ
+    | Undag.Target.Reg (typ, _) -> Target.reg_class_of_type typ
+    | Label (typ, _, _) -> Target.reg_class_of_type typ
     | Instr instr ->
       let reg_class =
         fst
@@ -220,8 +216,8 @@ module Select = struct
     let dest_width, dest_reg_class =
       match dest_typ with
       | Ast.TPointer typ | TArray (typ, _, _) ->
-        (width_of_typ typ, reg_class_of_type typ)
-      | typ -> (width_of_typ typ, reg_class_of_type typ)
+        (width_of_typ typ, Target.reg_class_of_type typ)
+      | typ -> (width_of_typ typ, Target.reg_class_of_type typ)
     in
     let dest =
       Target.MemAddr
