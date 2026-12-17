@@ -1,5 +1,6 @@
 module IntHashtbl = Utils.IntHashtbl
 module IntMap = Utils.IntMap
+module IntSet = Utils.IntSet
 
 module NextUseDistances = struct
   module type S = sig
@@ -44,6 +45,72 @@ module NextUseDistances = struct
     let equal_per_instruction a b =
       Array.length a = Array.length b
       && Array.for_all2 (fun x y -> IntMap.equal Int.equal x y) a b
+
+    let calc_block_defs graph =
+      let defs_by_block = Array.make Loop.Dom.size IntSet.empty in
+      let add_def r acc = IntSet.add (Target.index r) acc in
+      let block_defs (first, tail) =
+        let acc =
+          match first with
+          | G.Entry -> IntSet.empty
+          | G.Label (_, info) ->
+            List.fold_left (fun acc r -> add_def r acc) IntSet.empty info.args
+        in
+        let rec instr_defs acc = function
+          | G.Last last ->
+            let instr =
+              match last with
+              | G.Branch (i, _) | G.CBranch (i, _, _) | G.Return i -> Some i
+              | G.Exit -> None
+            in
+            begin match instr with
+            | None -> acc
+            | Some i -> Target.RegSet.fold add_def (Target.defs i) acc
+            end
+          | G.Tail (G.Instruction i, tail) ->
+            instr_defs (Target.RegSet.fold add_def (Target.defs i) acc) tail
+        in
+        instr_defs acc tail
+      in
+      G.Blocks.iter
+        (fun uid block ->
+          defs_by_block.(Loop.Dom.position_of_uid uid) <- block_defs block)
+        graph;
+      fun pos -> defs_by_block.(pos)
+
+    let loop_defs defs_by_block =
+      let loop_positions_cache = IntHashtbl.create Utils.hashtbl_size in
+      let rec loop_positions header =
+        match IntHashtbl.find_opt loop_positions_cache header with
+        | Some positions -> positions
+        | None ->
+          let add_pos node acc =
+            let acc =
+              if Loop.PositionSet.mem node Loop.loop_headers then
+                Loop.PositionSet.union (loop_positions node) acc
+              else acc
+            in
+            Loop.PositionSet.add node acc
+          in
+          let positions =
+            Loop.PositionSet.fold add_pos Loop.loop_nodes.(header)
+              (Loop.PositionSet.singleton header)
+          in
+          IntHashtbl.replace loop_positions_cache header positions;
+          positions
+      in
+      let loop_defs_cache = IntHashtbl.create Utils.hashtbl_size in
+      fun header ->
+        match IntHashtbl.find_opt loop_defs_cache header with
+        | Some defs -> defs
+        | None ->
+          let defs =
+            Loop.PositionSet.fold
+              (fun pos acc -> IntSet.union (defs_by_block pos) acc)
+              (loop_positions header) IntSet.empty
+          in
+          IntHashtbl.replace loop_defs_cache header defs;
+          defs
 
     type state = {
       distances : int IntMap.t;
@@ -120,6 +187,7 @@ module NextUseDistances = struct
       Logs.debug (fun m ->
           m "Block num instructions: %s\n"
             ([%show: int array] block_num_instructions));
+      let loop_defs = loop_defs (calc_block_defs graph) in
       let fact = fact () in
       let handle_instruction i a =
         let l = block_lengths.(a.block_pos) in
@@ -156,9 +224,20 @@ module NextUseDistances = struct
         let pos = Loop.Dom.position_of_uid uid in
         let lookup uid' =
           let pos' = Loop.Dom.position_of_uid uid' in
-          (* if edge is a loop backedge, then any next-use distances will be after the
-             redefinition of the variable making them invalid *)
-          if Loop.Dom.dominates pos' pos then fact.init_info else fact.get uid'
+          let info = fact.get uid' in
+          if Loop.Dom.dominates pos' pos then begin
+            (* only loop invariant values can be propagated across
+               backedges, so remove values defined inside the loop. *)
+            let defined_in_loop = loop_defs pos' in
+            let keep idx _ = not (IntSet.mem idx defined_in_loop) in
+            {
+              info with
+              distances = IntMap.filter keep info.distances;
+              distances_per_instruction =
+                Array.map (IntMap.filter keep) info.distances_per_instruction;
+            }
+          end
+          else info
         in
         function
         | G.Exit -> { (transfer pos fact.init_info) with count = 1 }
