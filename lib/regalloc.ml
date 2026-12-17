@@ -1197,6 +1197,18 @@ struct
       let zblock, cfg = G.focus uid cfg in
       let block = color_block state (G.zip zblock) in
       let cfg = G.(unfocus (unzip block, cfg)) in
+      (* drop registers that don't hold a value live at block exit *)
+      let live_out = state.liveness.live_out uid in
+      for r = 0 to Array.length state.regs - 1 do
+        match state.reg_current_var.(r) with
+        | Some v
+          when CCBV.get state.occupied r
+               && not (Target.RegSet.mem (Target.Virtual v) live_out) ->
+          CCBV.reset state.occupied r;
+          state.reg_current_var.(r) <- None;
+          state.reg_current_pref.(r) <- 0.
+        | _ -> ()
+      done;
       after_color_block state cfg pos
     in
     let blockorder = blockorder state in

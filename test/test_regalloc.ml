@@ -752,6 +752,84 @@ let test_phi_copy_chain () =
   check_move X86.Regs.r14 X86.Regs.r13;
   check_move X86.Regs.rbx X86.Regs.rsi
 
+let test_free_dead_on_exit () =
+  let select_state = Select_x86.State.init () in
+  let vreg0 = get_vreg (select_state.fresh_vreg X86.Target.Int 8) in
+  let vreg1 = get_vreg (select_state.fresh_vreg X86.Target.Int 8) in
+  let def_instr vreg =
+    X86.Target.(mov ~dest:(Reg (Virtual vreg)) ~src:(Imm 1))
+  in
+  (* vreg0 is not live out through the dead branch
+     so it must not be occupied before the join branch defines vreg1 *)
+  let cfg =
+    let open X86.Cfg in
+    unfocus
+    @@ instruction (def_instr vreg0)
+    @@ cbranch ~args:[] Graph.Cond.EQ ~ifso:(1, "dead") ~ifnot:(2, "live")
+    @@ label (1, "dead")
+    @@ branch (3, "join")
+    @@ label (2, "live")
+    @@ label (5, "live_final")
+    @@ return ~uses:[ Reg (Virtual vreg0) ]
+    @@ label (3, "join")
+    @@ instruction (def_instr vreg1)
+    @@ label (4, "join_final")
+    @@ instruction
+         X86.Target.(instr "nop" ~defs:[] ~uses:[ Reg (Virtual vreg1) ])
+    @@ exit @@ focus_entry empty
+  in
+  let extra = X86.Cfg.precalculate_edges cfg in
+  let module Dom = Dominator.Make (X86.Cfg) ((val extra)) in
+  let module RegClass = struct
+    module Target = X86.Target
+    let reg_class = X86.Target.Int
+    let k = 16
+  end in
+  let module X86Spill = Spill.X86 (RegClass) in
+  let module Regalloc =
+    Regalloc.Make (X86.Target) (X86.Cfg) (Select_x86.State) (X86Spill.Liveness)
+      (Dom)
+      (X86Spill.Matches)
+  in
+  let regs = X86.[| Target.Physical Regs.rax |] in
+  let num_vars =
+    List.fold_left max 0
+      (Utils.IntHashtbl.keys_list select_state.Select_x86.State.vreg_block)
+    + 1
+  in
+  let liveness = X86Spill.Liveness.calc cfg in
+  let state =
+    Regalloc.init_state ~select_state ~num_vars ~regs
+      ~block_execution_frequency:(Fun.const 1.) ~liveness
+  in
+  ignore @@ Regalloc.color_graph state X86.Target.RegSet.empty cfg (fun _ -> ());
+  let reg = X86.Target.(testable pp_reg equal_reg) in
+  let virtual_reg =
+    X86.Target.(
+      testable pp_virtual_reg (fun v1 v2 -> equal_reg (Virtual v1) (Virtual v2)))
+  in
+  let expected = X86.(Target.Physical Regs.rax) in
+  check reg "vreg0 colors with rax" !(vreg0.reg) expected;
+  Regalloc.load_block_state state (Dom.position_of_uid X86.Cfg.entry_uid);
+  check bool "rax stays occupied at entry block exit" true
+    (CCBV.get state.occupied 0);
+  check (option virtual_reg) "vreg0 occupies rax at entry block exit"
+    state.reg_current_var.(0) (Some vreg0);
+  Regalloc.load_block_state state (Dom.position_of_uid 1);
+  check bool "rax is not occupied at dead branch exit" false
+    (CCBV.get state.occupied 0);
+  Regalloc.load_block_state state (Dom.position_of_uid 2);
+  check bool "rax is occupied at live branch exit" true
+    (CCBV.get state.occupied 0);
+  check (option virtual_reg) "vreg0 occupies rax at live branch exit"
+    state.reg_current_var.(0) (Some vreg0);
+  check reg "join block reuses rax for vreg1" !(vreg1.reg) expected;
+  Regalloc.load_block_state state (Dom.position_of_uid 3);
+  check bool "vreg1 is occupied at join branch exit" true
+    (CCBV.get state.occupied 0);
+  check (option virtual_reg) "vreg1 occupies rax at join branch exit"
+    state.reg_current_var.(0) (Some vreg1)
+
 let _ =
   let _ = Random.set_state (Random.get_state ()) in
   Logs.set_reporter (Logs_fmt.reporter ());
@@ -777,5 +855,7 @@ let _ =
         :: test_case "multiple uses with same register" `Quick
              test_register_shuffle7
         :: test_case "backedge phi copy is a chain" `Quick test_phi_copy_chain
+        :: test_case "dead value frees register at block exit" `Quick
+             test_free_dead_on_exit
         :: randomized );
     ]
