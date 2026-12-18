@@ -45,6 +45,7 @@ extern var EndDrawing : (): void;
 extern var ClearBackground : (TColor): void;
 extern var DrawText : (^char, int32, int32, int32, TColor): void;
 extern var LoadTexture : (^char): TTexture;
+extern var DrawTexture : (TTexture, int32, int32, TColor): void;
 extern var DrawTexturePro : (TTexture, TRectangle, TRectangle, TVector2, single, TColor): void;
 extern var IsKeyDown : (int32): boolean;
 extern var malloc : (int64): ^void;
@@ -86,14 +87,18 @@ var
   KEY_LEFT: int64;
   KEY_DOWN: int64;
   KEY_UP: int64;
+  KEY_ENTER: int64;
   RAYWHITE : TColor;
   LIGHTGRAY : TColor;
+  YELLOW : TColor;
+  background : TTexture;
   playerSprite : TTexture;
   playerSpriteRect : TRectangle;
   playerRect : TRectangle;
   itemSprite : TTexture;
   itemSpriteRect : TRectangle;
   itemPositions : array[0..5] of TItem;
+  itemSpeed : single;
   width : int32;
   height : int32;
   width_float: single;
@@ -139,13 +144,13 @@ begin
   if not gameOver then
   begin
     if IsKeyDown(KEY_LEFT) then begin
-      playerRect.x := playerRect.x - 10.0;
+      playerRect.x := playerRect.x - 13.0;
       if playerSpriteRect.width < 0.0 then begin
         playerSpriteRect.width := 0.0 - playerSpriteRect.width;
       end;
     end;
     if IsKeyDown(KEY_RIGHT) then begin
-      playerRect.x := playerRect.x + 10.0;
+      playerRect.x := playerRect.x + 13.0;
       if playerSpriteRect.width > 0.0 then begin
         playerSpriteRect.width := 0.0 - playerSpriteRect.width;
       end;
@@ -153,16 +158,15 @@ begin
     var i : int64 := 0;
     while i < 5 do
     begin
-      printString(@"Updating item ");
-      printInteger(i);
-      printChar('\n');
-      itemPositions[i].y := itemPositions[i].y + 3.0;
+      itemPositions[i].y := itemPositions[i].y + 3.0 + itemSpeed;
       itemPositions[i].rot := itemPositions[i].rot + 2.0;
       itemRect.x := itemPositions[i].x;
       itemRect.y := itemPositions[i].y;
       itemRect.height := 150.0;
       if CheckCollisionRecs(playerRect, itemRect) then
       begin
+        if itemSpeed < 6.0 then
+          itemSpeed := itemSpeed + 1.0 / 10.0;
         score := score + 10;
         itemPositions[i].x := randomFloat(0.0, width_float - 20.0);
         itemPositions[i].y := 0.0 - 300.0;
@@ -180,23 +184,29 @@ begin
     end;
   end
   else begin
+    if IsKeyDown(KEY_ENTER) then begin
+      itemSpeed := 0.0;
+      score := 0;
+      gameOver := false;
+    end;
     var i : int64 := 0;
     while i < 5 do
     begin
+      itemPositions[i].x := randomFloat(0.0, width_float - 20.0);
       itemPositions[i].y := 0.0 - 300.0;
       i := i + 1;
     end;
   end;
 end
 
-procedure DrawTextMiddle(text: ^char, size: int32, color: TColor);
+procedure DrawTextMiddle(text: ^char, size: int32, color: TColor, offsetX: int32, offsetY: int32);
 begin
   var middleX : int32 := width / 2;
   var middleY : int32 := height / 2;
   var textSizeX : int32 := MeasureText(text, size);
   var startX : int32 := (width - textSizeX) / 2;
   var startY : int32 := (height - size) / 2;
-  DrawText(text, startX, startY, size, color);
+  DrawText(text, startX + offsetX, startY + offsetY, size, color);
 end
 
 procedure DrawGame();
@@ -210,20 +220,22 @@ begin
 
   BeginDrawing();
     ClearBackground(RAYWHITE);
+    DrawTexture(background, 0, 0, RAYWHITE);
+
     DrawText(@"Score: ", 20, 20, 30, LIGHTGRAY);
     var scoreText : ^char := Itoa(score);
     DrawText(scoreText, 130, 20, 30, LIGHTGRAY);
     free(cast(^void, scoreText));
     DrawTexturePro(playerSprite, playerSpriteRect, playerRect, origin, 0.0, RAYWHITE);
     if gameOver then
-      DrawTextMiddle(@"GAME OVER", 50, LIGHTGRAY)
+    begin
+      DrawTextMiddle(@"GAME OVER", 50, YELLOW, 0, 0);
+      DrawTextMiddle(@"Press Enter to continue", 30, YELLOW, 0, 50);
+    end
     else begin
       var i : int64 := 0;
       while i < 5 do
       begin
-        printString(@"Drawing item ");
-        printInteger(i);
-        printChar('\n');
         itemRect.x := itemPositions[i].x;
         itemRect.y := itemPositions[i].y;
         origin.x := itemRect.width / 2.0;
@@ -240,6 +252,7 @@ begin
   KEY_LEFT := 263;
   KEY_DOWN := 264;
   KEY_UP := 265;
+  KEY_ENTER := 257;
   RAYWHITE.r := '\xF5';
   RAYWHITE.g := '\xF5';
   RAYWHITE.b := '\xF5';
@@ -248,6 +261,10 @@ begin
   LIGHTGRAY.g := '\xC8';
   LIGHTGRAY.b := '\xC8';
   LIGHTGRAY.a := '\xFF';
+  YELLOW.r := '\xFF';
+  YELLOW.g := '\xFF';
+  YELLOW.b := '\x00';
+  YELLOW.a := '\xFF';
   width := 800;
   height := 600;
   width_float := 800.0;
@@ -279,9 +296,12 @@ begin
     itemPositions[i].y := 0.0 - 300.0;
     i := i + 1;
   end;
+  itemSpeed := 0.0;
 
   InitWindow(width, height, @"raylib window");
   SetTargetFPS(60);
+
+  background := LoadTexture(@"background.png");
 
   playerSprite := LoadTexture(@"sprite.png");
   printTexture(playerSprite);
