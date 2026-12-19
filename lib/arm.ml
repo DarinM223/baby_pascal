@@ -41,10 +41,6 @@ open struct
     | _ -> invalid_arg "lower_to_width: unknown register"
 end
 
-let width_of_typ = function
-  | Ast.TArray _ | TRecord _ -> 8
-  | typ -> Ast.sizeof typ
-
 module Target = struct
   type label = Normalize.Target.label [@@deriving show, eq]
   type reg_class =
@@ -411,7 +407,7 @@ module Target = struct
   let mov ~dest ~src =
     let reg_class_of op = Option.map Reg.reg_class (destruct_reg op) in
     match destruct_label src with
-    | Some ((Ast.TArray _ | TRecord _), _, _) ->
+    | Some (Ast.TPointer (TArray _ | TRecord _), _, _) ->
       instr "adr" ~defs:[ dest ] ~uses:[ src ]
     | _ ->
       begin match (reg_class_of dest, reg_class_of src) with

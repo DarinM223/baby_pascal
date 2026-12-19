@@ -38,13 +38,18 @@ let cleanup (state : Select_x86.State.t) (tmp_int : Target.physical_reg)
     | _ -> ()
   in
   let aligned_stack_size =
-    lazy begin match state.frame_pointer with
-    | Some _ ->
-      (* In the frame pointer case, rbp is pushed, so stack is aligned to 16 *)
-      align_to_16 !called_function state.stack_size
-    | None ->
-      (* the stack is already misaligned by 8 *)
-      align_to_16 !called_function (state.stack_size + 8) - 8
+    lazy begin
+      let aligned =
+        match state.frame_pointer with
+        | Some _ ->
+          (* In the frame pointer case, rbp is pushed, so stack is aligned to 16 *)
+          align_to_16 !called_function state.stack_size
+        | None ->
+          (* the stack is already misaligned by 8 *)
+          align_to_16 !called_function (state.stack_size + 8) - 8
+      in
+      state.stack_size <- aligned;
+      aligned
     end
   in
   let restore tail =
@@ -134,7 +139,7 @@ let cleanup (state : Select_x86.State.t) (tmp_int : Target.physical_reg)
   in
   let width_of_operand = function
     | Target.Reg reg -> Target.Reg.width reg
-    | Target.Label { typ; _ } -> width_of_typ typ
+    | Target.Label { typ; _ } -> Ast.sizeof typ
     | _ -> 8
   in
   let tmp op =

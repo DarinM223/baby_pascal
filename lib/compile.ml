@@ -56,7 +56,9 @@ let compile_shared lower_isa program =
     let live = Construct.calc_live cfg in
     let cfg = Construct.insert_phis_pruned live (module Dom) a_orig cfg in
     let cfg = Construct.rename_variables (module Dom) cfg in
-    let args = List.map (fun (typ, arg) -> (typ, (arg, 0))) args in
+    let args =
+      List.map (fun (typ, arg) -> (Normalize.convert_type typ, (arg, 0))) args
+    in
     Format.printf "===================================\n";
     Format.printf "%s's initial cfg:\n" f;
     Format.printf "===================================\n";
@@ -85,7 +87,7 @@ let compile_shared lower_isa program =
     let ret =
       match ret with
       | TVoid -> None
-      | typ -> Some (typ, (f, 0))
+      | typ -> Some (Normalize.convert_type typ, (f, 0))
     in
     lower_isa ~f ~args ~ret ~cfg
   in

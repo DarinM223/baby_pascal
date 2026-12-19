@@ -61,7 +61,7 @@ module State = struct
   let assign_vreg { fresh_vreg; mapping; _ } clz = function
     | Undag.Target.Reg (typ, n) ->
       (* todo: handle structs with size < 16 *)
-      let vreg = fresh_vreg clz (width_of_typ typ) in
+      let vreg = fresh_vreg clz (Ast.sizeof typ) in
       NameHashtbl.add mapping n (Reg vreg);
       vreg
     | _ -> failwith "assign_vreg: expected destination to be register"
@@ -140,8 +140,8 @@ module Select = struct
     | Const _ -> Int
 
   let rec width_of_operand = function
-    | Undag.Target.Reg (typ, _) -> width_of_typ typ
-    | Label (typ, _, _) -> width_of_typ typ
+    | Undag.Target.Reg (typ, _) -> Ast.sizeof typ
+    | Label (typ, _, _) -> Ast.sizeof typ
     | Instr instr ->
       fst
       @@ Undag.Target.fold_defs
@@ -216,8 +216,8 @@ module Select = struct
     let dest_width, dest_reg_class =
       match dest_typ with
       | Ast.TPointer typ | TArray (typ, _, _) ->
-        (width_of_typ typ, Target.reg_class_of_type typ)
-      | typ -> (width_of_typ typ, Target.reg_class_of_type typ)
+        (Ast.sizeof typ, Target.reg_class_of_type typ)
+      | typ -> (Ast.sizeof typ, Target.reg_class_of_type typ)
     in
     let dest =
       Target.MemAddr
@@ -482,7 +482,7 @@ module Select = struct
       | [] -> Cfg.Last (Cfg.Return (Target.return ~uses:[]))
       | [ ((op_typ, (op_class, op_width)), op) ] ->
         begin match op_typ with
-        | Ast.TRecord fields ->
+        | Ast.TPointer (TRecord fields) ->
           let op_reg =
             match op with
             | Reg reg -> reg
@@ -537,8 +537,9 @@ module Select = struct
             let rax =
               Target.(Reg (constrained Regs.rax (fresh_vreg Int op_width)))
             in
-            copy_value ~size:(Ast.sizeof op_typ) ~dest:return_struct_slot
-              ~src:op_reg ~mk_tmp:(fun () -> state.fresh_vreg Int 8)
+            copy_value ~size:(Ast.sizeof (TRecord fields))
+              ~dest:return_struct_slot ~src:op_reg ~mk_tmp:(fun () ->
+                state.fresh_vreg Int 8)
             @@ Target.pcopy ~dests:[ rax ] ~srcs:[ Reg return_struct_slot ]
             @> Cfg.Last (Cfg.Return (Target.return ~uses:[ rax ]))
           end
@@ -563,7 +564,11 @@ module Select = struct
     | Undag.Target.Call (dest, f, args) ->
       let open Target in
       let dest_typ = Undag.typ_of_operand dest in
-      let dest_typ_size = Ast.sizeof dest_typ in
+      let dest_typ_size =
+        match dest_typ with
+        | Ast.TPointer ((TRecord _ | TArray _) as typ) -> Ast.sizeof typ
+        | typ -> Ast.sizeof typ
+      in
       let dest_class = reg_class_of_operand dest in
       let dest_width = width_of_operand dest in
       let dest = assign_vreg dest_class dest in
@@ -574,8 +579,8 @@ module Select = struct
         | (arg, arg') :: args ->
           let width = width_of_operand arg in
           begin match arg with
-          | Undag.Target.Reg ((Ast.TRecord fields as typ), _)
-          | Undag.Target.Label ((Ast.TRecord fields as typ), _, _) ->
+          | Undag.Target.Reg (Ast.TPointer (TRecord fields as typ), _)
+          | Undag.Target.Label (Ast.TPointer (TRecord fields as typ), _, _) ->
             let handle_memory () =
               (* allocate the struct on the stack, copy the data over,
                  and then pass in a pointer to the data using the
@@ -717,7 +722,7 @@ module Select = struct
          it into rdi *)
       let int_param_idx, int_dests, int_args, prelude =
         match dest_typ with
-        | Ast.TRecord fields ->
+        | Ast.TPointer (TRecord fields) ->
           begin match classify_struct fields with
           | Memory ->
             let rdi =
@@ -776,18 +781,24 @@ module Select = struct
         if dest_width = 0 then rest
         else
           match dest_typ with
-          | TRecord fields ->
+          | TPointer (TRecord fields) ->
             begin match classify_struct fields with
             | Registers regs ->
-              let slot = state.new_stack_slot dest_typ_size in
+              let slot =
+                state.new_stack_slot ((dest_typ_size + 7) land lnot 7)
+              in
               let dest_reg =
                 match dest with
                 | Reg reg -> reg
                 | _ -> failwith "Expected destination of call to be a register"
               in
               let copy_into_slot ~offset ~reg rest =
+                let width = min 8 (dest_typ_size - offset) in
+                let clz =
+                  Target.Reg.reg_class (Option.get (Target.destruct_reg reg))
+                in
                 ( offset + 8,
-                  Target.mov
+                  Target.mov_with ~width ~reg_class:clz
                     ~dest:
                       (MemAddr
                          {
@@ -943,7 +954,7 @@ module Select = struct
     let frame_offset = ref 8 in
     let rec build_args ~int_dests ~int_args ~float_dests ~float_args
         ~int_param_idx ~float_param_idx k = function
-      | (((Ast.TRecord fields as typ), _) as arg) :: rest ->
+      | ((Ast.TPointer (TRecord fields as typ), _) as arg) :: rest ->
         let width = width_of_operand (Reg arg) in
         let typ_size = Ast.sizeof typ in
         let handle_memory () =
@@ -962,14 +973,19 @@ module Select = struct
         let handle_regs ~int_dests ~int_args ~float_dests ~float_args
             ~int_param_idx ~float_param_idx regs =
           (* Allocate a new stack slot, and copy the integer registers into the offsets *)
-          let slot = state.new_stack_slot typ_size in
+          let extended_typ_size = (typ_size + 7) land lnot 7 in
+          let slot = state.new_stack_slot extended_typ_size in
           let slot_ptr = State.assign_vreg state Int (Reg arg) in
           let k tail =
             let rec go offset = function
               | op :: regs ->
+                let width = min 8 (typ_size - offset) in
+                let clz =
+                  Target.Reg.reg_class (Option.get (Target.destruct_reg op))
+                in
                 G.Tail
                   ( G.Instruction
-                      (Target.mov
+                      (Target.mov_with ~width ~reg_class:clz
                          ~dest:
                            (MemAddr
                               {
@@ -1068,7 +1084,7 @@ module Select = struct
     (* check if struct return value is by memory *)
     let int_dests, int_args, int_param_idx, k =
       match ret with
-      | Some (((Ast.TRecord fields as typ), _) as reg) ->
+      | Some ((Ast.TPointer (TRecord fields as typ), _) as reg) ->
         let dest = State.assign_vreg state Int (Reg reg) in
         begin match classify_struct fields with
         | Memory ->

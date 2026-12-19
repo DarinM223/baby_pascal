@@ -60,7 +60,7 @@ module State = struct
 
   let assign_vreg { fresh_vreg; mapping; _ } clz = function
     | Undag.Target.Reg (typ, n) ->
-      let vreg = fresh_vreg clz (width_of_typ typ) in
+      let vreg = fresh_vreg clz (Ast.sizeof typ) in
       NameHashtbl.add mapping n (Reg vreg);
       vreg
     | _ -> failwith "assign_vreg: expected destination to be register"
@@ -135,8 +135,8 @@ module Select = struct
     | Const _ -> Int
 
   let rec width_of_operand = function
-    | Undag.Target.Reg (typ, _) -> width_of_typ typ
-    | Label (typ, _, _) -> width_of_typ typ
+    | Undag.Target.Reg (typ, _) -> Ast.sizeof typ
+    | Label (typ, _, _) -> Ast.sizeof typ
     | Instr instr ->
       fst
       @@ Undag.Target.fold_defs
@@ -420,10 +420,10 @@ module Select = struct
                  })
         in
         begin match op_typ with
-        | Ast.TRecord fields ->
+        | Ast.TPointer (TRecord fields) ->
           begin match is_homogeneous_aggregate fields with
           | Some (typ, offsets) ->
-            let width = width_of_typ typ in
+            let width = Ast.sizeof typ in
             let float_param_idx = ref 0 in
             let rec go uses = function
               | [] -> Cfg.Last (Cfg.Return (Target.return ~uses))
@@ -437,10 +437,10 @@ module Select = struct
             in
             go [] offsets
           | None ->
-            let op_typ_size = Ast.sizeof op_typ in
+            let op_typ_size = Ast.sizeof (TRecord fields) in
             if op_typ_size > 16 then
               (* copy entire struct into the saved param slot *)
-              copy_value ~size:(Ast.sizeof op_typ)
+              copy_value ~size:op_typ_size
                 ~dest:(Option.get state.struct_return_arg_slot) ~src:op_reg
                 ~mk_tmp:(fun () -> state.fresh_vreg Int 8)
               @@ Cfg.Last (Cfg.Return (Target.return ~uses:[]))
@@ -474,7 +474,11 @@ module Select = struct
     | Undag.Target.Call (dest, f, args) ->
       let open Target in
       let dest_typ = Undag.typ_of_operand dest in
-      let dest_typ_size = Ast.sizeof dest_typ in
+      let dest_typ_size =
+        match dest_typ with
+        | Ast.TPointer ((TRecord _ | TArray _) as typ) -> Ast.sizeof typ
+        | typ -> Ast.sizeof typ
+      in
       let dest_class = reg_class_of_operand dest in
       let dest_width = width_of_operand dest in
       let dest = assign_vreg (reg_class_of_operand dest) dest in
@@ -485,8 +489,8 @@ module Select = struct
         | (arg, arg') :: args ->
           let width = width_of_operand arg in
           begin match arg with
-          | Undag.Target.Reg ((Ast.TRecord fields as typ), _)
-          | Undag.Target.Label ((Ast.TRecord fields as typ), _, _) ->
+          | Undag.Target.Reg (Ast.TPointer (TRecord fields as typ), _)
+          | Undag.Target.Label (Ast.TPointer (TRecord fields as typ), _, _) ->
             let handle_memory () =
               (* allocate the struct on the stack, copy the data over,
                  and then pass in a pointer to the data using the
@@ -601,7 +605,7 @@ module Select = struct
                   handle_regs ~int_dests ~int_args ~float_dests ~float_args
                     ~int_param_idx ~float_param_idx regs offsets
             | Some (typ, offsets) ->
-              let width = width_of_typ typ in
+              let width = Ast.sizeof typ in
               (* get registers for homogenous aggregate
                  if some are stack slots then handle memory *)
               let rec build_regs ~float_dests ~float_args ~float_param_idx acc =
@@ -675,7 +679,7 @@ module Select = struct
          adr the pointer to it and move it into r8 *)
       let slot, int_dests, int_args, prelude =
         match dest_typ with
-        | Ast.TRecord fields ->
+        | Ast.TPointer (TRecord fields) ->
           begin match is_homogeneous_aggregate fields with
           | Some _ -> (None, [], [], fun t -> t)
           | None ->
@@ -734,7 +738,7 @@ module Select = struct
         if dest_width = 0 then rest
         else
           match dest_typ with
-          | TRecord fields ->
+          | TPointer (TRecord fields) ->
             let dest_reg =
               match dest with
               | Reg reg -> reg
@@ -765,7 +769,7 @@ module Select = struct
             begin match is_homogeneous_aggregate fields with
             | Some (typ, offsets) ->
               (* for each offset, copy into V0, V1, V2, V3 *)
-              let width = width_of_typ typ in
+              let width = Ast.sizeof typ in
               let regs = ref [ Regs.d0; Regs.d1; Regs.d2; Regs.d3 ] in
               let go rest offset =
                 let reg =
@@ -928,7 +932,7 @@ module Select = struct
     let frame_offset = ref 16 in
     let rec build_args ~int_dests ~int_args ~float_dests ~float_args
         ~int_param_idx ~float_param_idx k = function
-      | (((Ast.TRecord fields as typ), _) as arg) :: rest ->
+      | ((Ast.TPointer (TRecord fields as typ), _) as arg) :: rest ->
         let width = width_of_operand (Reg arg) in
         let handle_memory () =
           (* Pass the pointer of the caller's stack slot into a new register *)
@@ -1008,7 +1012,7 @@ module Select = struct
             in
             build_regs ~int_dests ~int_args ~int_param_idx [] chunks
         | Some (typ, offsets) ->
-          let width = width_of_typ typ in
+          let width = Ast.sizeof typ in
           (* get registers for homogenous aggregate
              if some are stack slots then handle memory *)
           let rec build_regs ~float_dests ~float_args ~float_param_idx acc =
@@ -1077,7 +1081,7 @@ module Select = struct
     (* check if struct return value is by memory *)
     let int_dests, int_args, k =
       match ret with
-      | Some (((Ast.TRecord fields as typ), _) as reg) ->
+      | Some ((Ast.TPointer (TRecord fields as typ), _) as reg) ->
         let dest = State.assign_vreg state Int (Reg reg) in
         if
           Option.is_none (is_homogeneous_aggregate fields)

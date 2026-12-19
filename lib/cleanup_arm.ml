@@ -52,7 +52,7 @@ let cleanup (state : Select_arm.State.t) (int_tmp1 : Target.physical_reg)
   in
   let width_of_operand = function
     | Target.Reg reg -> Target.Reg.width reg
-    | Label { typ; _ } -> width_of_typ typ
+    | Label { typ; _ } -> Ast.sizeof typ
     | _ -> 8
   in
   let tmp1 op =
@@ -78,7 +78,7 @@ let cleanup (state : Select_arm.State.t) (int_tmp1 : Target.physical_reg)
         @> Target.mov ~dest ~src:tmp @> t
     | _ ->
       begin match src with
-      | Target.Label { typ = TArray _ | TRecord _; _ } ->
+      | Target.Label { typ = TPointer (TArray _ | TRecord _); _ } ->
         fun t -> Target.instr "adr" ~defs:[ dest ] ~uses:[ src ] @> t
       | _ -> fun t -> Target.instr "ldr" ~defs:[ dest ] ~uses:[ src ] @> t
       end
@@ -95,7 +95,7 @@ let cleanup (state : Select_arm.State.t) (int_tmp1 : Target.physical_reg)
     | Target.Reg (Physical phys) when Target.equal_physical_reg phys Arm.Regs.sp
       ->
       move_to_tmp
-    | Target.Label { typ = TArray _ | TRecord _; _ } -> move_to_tmp
+    | Target.Label { typ = TPointer (TArray _ | TRecord _); _ } -> move_to_tmp
     | Target.MemAddr _ | Target.Label _ ->
       fun t ->
         let tmp = Target.Reg (tmp1 src) in
@@ -104,8 +104,15 @@ let cleanup (state : Select_arm.State.t) (int_tmp1 : Target.physical_reg)
         @> t
     | _ -> fun t -> Target.instr "str" ~defs:[] ~uses:[ src; dest ] @> t
   in
+  let aligned_stack_size =
+    lazy begin
+      let aligned = align_to_16 !called_function state.stack_size in
+      state.stack_size <- aligned;
+      aligned
+    end
+  in
   let restore tail =
-    let aligned_stack_size = align_to_16 !called_function state.stack_size in
+    let aligned_stack_size = Lazy.force aligned_stack_size in
     let tail =
       Cfg.Tail
         ( Instruction
@@ -145,7 +152,7 @@ let cleanup (state : Select_arm.State.t) (int_tmp1 : Target.physical_reg)
       used_callee_saves tail
   in
   let prelude head =
-    let aligned_stack_size = align_to_16 !called_function state.stack_size in
+    let aligned_stack_size = Lazy.force aligned_stack_size in
     let head =
       Cfg.Head
         ( head,

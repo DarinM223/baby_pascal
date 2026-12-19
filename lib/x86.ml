@@ -26,16 +26,15 @@ open struct
       | 2 -> 1
       | 4 -> 2
       | 8 -> 3
-      | _ -> invalid_arg "lower_to_width: unsupported width"
+      | _ ->
+        invalid_arg
+        @@ Format.sprintf "lower_to_width: unsupported width %d for reg %s"
+             width reg
     in
     match List.assoc_opt reg int_registers with
     | Some aliases -> List.nth aliases width_index
     | _ -> reg
 end
-
-let width_of_typ = function
-  | Ast.TArray _ | TRecord _ -> 8
-  | typ -> Ast.sizeof typ
 
 module Target = struct
   type label = Normalize.Target.label [@@deriving show, eq]
@@ -448,7 +447,7 @@ module Target = struct
       | Some reg -> Some (Reg.width reg)
       | None ->
         begin match destruct_label op with
-        | Some (typ, _, _) -> Some (width_of_typ typ)
+        | Some (typ, _, _) -> Some (Ast.sizeof typ)
         | None -> None
         end
     in
@@ -459,7 +458,7 @@ module Target = struct
       | None, None -> 8
     in
     match destruct_label src with
-    | Some ((Ast.TArray _ | TRecord _), _, _) ->
+    | Some (Ast.TPointer (TArray _ | TRecord _), _, _) ->
       instr "leaq" ~defs:[ dest ] ~uses:[ src ]
     | _ ->
       begin match (reg_class_of dest, reg_class_of src) with
