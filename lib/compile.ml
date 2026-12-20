@@ -1,9 +1,23 @@
+let new_reporter reporter f =
+  let old_reporter = Logs.reporter () in
+  Fun.protect ~finally:(fun () -> Logs.set_reporter old_reporter) @@ fun () ->
+  Logs.set_reporter reporter;
+  f ()
+
+let pp_toplevel fmt (level, _opt) =
+  match level with
+  | Logs.Info -> ()
+  | _ -> Format.fprintf fmt "%a> " Logs.pp_level level
+
+let with_banner f =
+  new_reporter (Logs.format_reporter ~pp_header:pp_toplevel ()) f
+
 let compile_shared lower_isa program =
   let program = Check.check_program program in
-  Format.printf "===================================\n";
-  Format.printf "Initial ast:\n";
-  Format.printf "===================================\n";
-  Format.printf "%a\n" (Ast.pp_program Ast.Typed.pp_stmt) program;
+  Logs.info (fun m -> m "===================================");
+  Logs.info (fun m -> m "Initial ast:");
+  Logs.info (fun m -> m "===================================");
+  Logs.info (fun m -> m "%a\n" (Ast.pp_program Ast.Typed.pp_stmt) program);
   let module F = Normalize.Fresh () in
   let program =
     let open Ast in
@@ -59,15 +73,15 @@ let compile_shared lower_isa program =
     let args =
       List.map (fun (typ, arg) -> (Normalize.convert_type typ, (arg, 0))) args
     in
-    Format.printf "===================================\n";
-    Format.printf "%s's initial cfg:\n" f;
-    Format.printf "===================================\n";
-    Format.printf "%a\n" Normalize.Writer.pp_graph cfg;
+    Logs.info (fun m -> m "===================================");
+    Logs.info (fun m -> m "%s after normalize:" f);
+    Logs.info (fun m -> m "===================================");
+    Logs.info (fun m -> m "%a" Normalize.Writer.pp_graph cfg);
     let cfg = round (module Dom) (List.map snd args) cfg in
-    Format.printf "===================================\n";
-    Format.printf "%s's cfg after optimization passes:\n" f;
-    Format.printf "===================================\n";
-    Format.printf "%a\n" Normalize.Writer.pp_graph cfg;
+    Logs.info (fun m -> m "===================================");
+    Logs.info (fun m -> m "%s after optimization passes:" f);
+    Logs.info (fun m -> m "===================================");
+    Logs.info (fun m -> m "%a" Normalize.Writer.pp_graph cfg);
     let module Critedgesplit =
       Critedgesplit.Make (F) (Normalize.Cfg) (Extra)
         (struct
@@ -75,15 +89,15 @@ let compile_shared lower_isa program =
           include Target
         end) in
     let cfg = Critedgesplit.split cfg in
-    Format.printf "===================================\n";
-    Format.printf "%s's cfg after critical edge split:\n" f;
-    Format.printf "===================================\n";
-    Format.printf "%a\n" Normalize.Writer.pp_graph cfg;
+    Logs.info (fun m -> m "===================================");
+    Logs.info (fun m -> m "%s after critical edge split:" f);
+    Logs.info (fun m -> m "===================================");
+    Logs.info (fun m -> m "%a" Normalize.Writer.pp_graph cfg);
     let cfg = Undag.undag_graph cfg in
-    Format.printf "===================================\n";
-    Format.printf "%s's cfg after undag:\n" f;
-    Format.printf "===================================\n";
-    Format.printf "%a\n" Undag.Writer.pp_graph cfg;
+    Logs.info (fun m -> m "===================================");
+    Logs.info (fun m -> m "%s after undag:" f);
+    Logs.info (fun m -> m "===================================");
+    Logs.info (fun m -> m "%a" Undag.Writer.pp_graph cfg);
     let ret =
       match ret with
       | TVoid -> None
@@ -147,10 +161,10 @@ module X86 = struct
     let lower_isa ~f ~args ~ret ~cfg =
       let state = Select_x86.State.init () in
       let args, cfg = Select_x86.codegen_function ~args ~ret state cfg in
-      Format.printf "===================================\n";
-      Format.printf "%s's cfg after codegen:\n" f;
-      Format.printf "===================================\n";
-      Format.printf "%a\n" X86.Printer.pp_graph cfg;
+      Logs.info (fun m -> m "===================================");
+      Logs.info (fun m -> m "%s after codegen:" f);
+      Logs.info (fun m -> m "===================================");
+      Logs.info (fun m -> m "%a" X86.Printer.pp_graph cfg);
       let extra = X86.Cfg.precalculate_edges cfg in
       let module Dom = Dominator.Make (X86.Cfg) ((val extra)) in
       let module Loop = Loopnesting.Make (X86.Cfg) (Dom) in
@@ -166,11 +180,12 @@ module X86 = struct
         let reg_class = X86.Target.Float
         module Target = X86.Target
       end in
-      Logs.set_reporter
-      @@ Logs.format_reporter
+      new_reporter
+        (Logs.format_reporter
            ~pp_header:(fun fmt (level, _) ->
              Format.fprintf fmt "%a %s spill> " Logs.pp_level level f)
-           ();
+           ())
+      @@ fun () ->
       let module X86SpillInt = Spill.X86 (IntRegClass) in
       let module X86SpillFloat = Spill.X86 (FloatRegClass) in
       let int_args = List.filter X86SpillInt.Matches.matches args in
@@ -181,15 +196,17 @@ module X86 = struct
       let cfg =
         X86SpillFloat.spill_helper ~args:float_args (module Loop) state cfg
       in
-      Format.printf "===================================\n";
-      Format.printf "%s after spilling:\n" f;
-      Format.printf "===================================\n";
-      Format.printf "%a\n" X86.Printer.pp_graph cfg;
-      Logs.set_reporter
-      @@ Logs.format_reporter
+      with_banner (fun () ->
+          Logs.info (fun m -> m "===================================");
+          Logs.info (fun m -> m "%s after spilling:" f);
+          Logs.info (fun m -> m "===================================");
+          Logs.info (fun m -> m "%a" X86.Printer.pp_graph cfg));
+      new_reporter
+        (Logs.format_reporter
            ~pp_header:(fun fmt (level, _) ->
              Format.fprintf fmt "%a %s regalloc> " Logs.pp_level level f)
-           ();
+           ())
+      @@ fun () ->
       let int_regs =
         X86.Regs.int_regs
         |> List.filter_map (fun ((_, _, _, reg) as r) ->
@@ -213,19 +230,21 @@ module X86 = struct
         Helper.regalloc ~args:(X86.Target.RegSet.of_list int_args)
           ~regs:int_regs state cfg (fun _ -> ())
       in
-      Format.printf "===================================\n";
-      Format.printf "%s after integer register allocation:\n" f;
-      Format.printf "===================================\n";
-      Format.printf "%a\n" X86.Printer.pp_graph cfg;
+      with_banner (fun () ->
+          Logs.info (fun m -> m "===================================");
+          Logs.info (fun m -> m "%s after int regalloc:" f);
+          Logs.info (fun m -> m "===================================");
+          Logs.info (fun m -> m "%a" X86.Printer.pp_graph cfg));
       let module Helper = Regalloc.X86Helper (Loop) (FloatRegClass) in
       let cfg =
         Helper.regalloc ~args:(X86.Target.RegSet.of_list float_args)
           ~regs:float_regs state cfg (fun _ -> ())
       in
-      Format.printf "===================================\n";
-      Format.printf "%s after float register allocation:\n" f;
-      Format.printf "===================================\n";
-      Format.printf "%a\n" X86.Printer.pp_graph cfg;
+      with_banner (fun () ->
+          Logs.info (fun m -> m "===================================");
+          Logs.info (fun m -> m "%s after float regalloc:" f);
+          Logs.info (fun m -> m "===================================");
+          Logs.info (fun m -> m "%a" X86.Printer.pp_graph cfg));
       let cfg = X86.SequentializeInt.sequentialize cfg in
       let cfg = X86.SequentializeFloat.sequentialize cfg in
       let cfg = Cleanup_x86.cleanup state X86.Regs.r10 X86.Regs.xmm10 cfg in
@@ -253,10 +272,10 @@ module Arm = struct
     let lower_isa ~f ~args ~ret ~cfg =
       let state = Select_arm.State.init () in
       let args, cfg = Select_arm.codegen_function ~args ~ret state cfg in
-      Format.printf "===================================\n";
-      Format.printf "%s's cfg after codegen:\n" f;
-      Format.printf "===================================\n";
-      Format.printf "%a\n" Arm.Printer.pp_graph cfg;
+      Logs.info (fun m -> m "===================================");
+      Logs.info (fun m -> m "%s cfg after codegen:" f);
+      Logs.info (fun m -> m "===================================");
+      Logs.info (fun m -> m "%a" Arm.Printer.pp_graph cfg);
       let extra = Arm.Cfg.precalculate_edges cfg in
       let module Dom = Dominator.Make (Arm.Cfg) ((val extra)) in
       let module Loop = Loopnesting.Make (Arm.Cfg) (Dom) in
@@ -272,11 +291,12 @@ module Arm = struct
         let reg_class = Arm.Target.Float
         module Target = Arm.Target
       end in
-      Logs.set_reporter
-      @@ Logs.format_reporter
+      new_reporter
+        (Logs.format_reporter
            ~pp_header:(fun fmt (level, _) ->
              Format.fprintf fmt "%a %s spill> " Logs.pp_level level f)
-           ();
+           ())
+      @@ fun () ->
       let module ArmSpillInt = Spill.Arm (IntRegClass) in
       let module ArmSpillFloat = Spill.Arm (FloatRegClass) in
       let int_args = List.filter ArmSpillInt.Matches.matches args in
@@ -287,15 +307,17 @@ module Arm = struct
       let cfg =
         ArmSpillFloat.spill_helper ~args:float_args (module Loop) state cfg
       in
-      Format.printf "===================================\n";
-      Format.printf "%s after spilling:\n" f;
-      Format.printf "===================================\n";
-      Format.printf "%a\n" Arm.Printer.pp_graph cfg;
-      Logs.set_reporter
-      @@ Logs.format_reporter
+      with_banner (fun () ->
+          Logs.info (fun m -> m "===================================");
+          Logs.info (fun m -> m "%s after spilling:" f);
+          Logs.info (fun m -> m "===================================");
+          Logs.info (fun m -> m "%a" Arm.Printer.pp_graph cfg));
+      new_reporter
+        (Logs.format_reporter
            ~pp_header:(fun fmt (level, _) ->
              Format.fprintf fmt "%a %s regalloc> " Logs.pp_level level f)
-           ();
+           ())
+      @@ fun () ->
       let int_regs =
         Arm.Regs.int_regs
         |> List.filter_map (fun ((_, _, _, reg) as r) ->
@@ -325,19 +347,21 @@ module Arm = struct
         Helper.regalloc ~args:(Arm.Target.RegSet.of_list args)
           ~regs:int_regs state cfg (fun _ -> ())
       in
-      Format.printf "===================================\n";
-      Format.printf "%s after integer register allocation:\n" f;
-      Format.printf "===================================\n";
-      Format.printf "%a\n" Arm.Printer.pp_graph cfg;
+      with_banner (fun () ->
+          Logs.info (fun m -> m "===================================");
+          Logs.info (fun m -> m "%s after int regalloc:" f);
+          Logs.info (fun m -> m "===================================");
+          Logs.info (fun m -> m "%a" Arm.Printer.pp_graph cfg));
       let module Helper = Regalloc.ArmHelper (Loop) (FloatRegClass) in
       let cfg =
         Helper.regalloc ~args:(Arm.Target.RegSet.of_list float_args)
           ~regs:float_regs state cfg (fun _ -> ())
       in
-      Format.printf "===================================\n";
-      Format.printf "%s after float register allocation:\n" f;
-      Format.printf "===================================\n";
-      Format.printf "%a\n" Arm.Printer.pp_graph cfg;
+      with_banner (fun () ->
+          Logs.info (fun m -> m "===================================");
+          Logs.info (fun m -> m "%s after float regalloc:" f);
+          Logs.info (fun m -> m "===================================");
+          Logs.info (fun m -> m "%a" Arm.Printer.pp_graph cfg));
       let cfg = Arm.SequentializeInt.sequentialize cfg in
       let cfg = Arm.SequentializeFloat.sequentialize cfg in
       let cfg = Arm.Regs.(Cleanup_arm.cleanup state x10 x11 d20 d21 cfg) in

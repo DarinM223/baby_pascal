@@ -1388,12 +1388,12 @@ let%expect_test "Nested loops register allocation" =
       jmp label6
     label1(local=false)():
       exit
-    label2(local=false)(rax):
+    label2(local=false)(%rax):
       jl label3, label1, %rax, $100
     label3(local=false)():
       movq %rbx, %rax
       jmp label4(%rax, %rbx)
-    label4(local=false)(rax, rbx):
+    label4(local=false)(%rax, %rbx):
       jl label5, label2(%rax), %rbx, $100
     label5(local=false)():
       movq %rax, %rax
@@ -1428,7 +1428,7 @@ let%expect_test "Fibonacci register allocation" =
     {|
       pcopy [(%33any, %32(%rdi))]
       jle label2, label3, %33any, $1
-    label1(local=false)(96any):
+    label1(local=false)(%96any):
       pcopy [(%97(%rax), %96any)]
       ret %97(%rax)
     label2(local=false)():
@@ -1586,7 +1586,7 @@ let%expect_test "Fibonacci register allocation" =
     {|
       pcopy [(%rbx, %rdi)]
       jle label2, label3, %rbx, $1
-    label1(local=false)(rax):
+    label1(local=false)(%rax):
       pcopy [(%rax, %rax)]
       ret %rax
     label2(local=false)():

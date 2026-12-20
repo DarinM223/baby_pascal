@@ -1125,7 +1125,7 @@ let%expect_test "Fibonacci code generation" =
     {|
       pcopy [(%33any, %32(%rdi))]
       jle label2, label3, %33any, $1
-    label1(local=false)(96any):
+    label1(local=false)(%96any):
       pcopy [(%97(%rax), %96any)]
       ret %97(%rax)
     label2(local=false)():
@@ -1160,12 +1160,12 @@ let%expect_test "Nested loops code generation" =
       jmp label6
     label1(local=false)():
       exit
-    label2(local=false)(33any):
+    label2(local=false)(%33any):
       jl label3, label1, %33any, $100
     label3(local=false)():
       movq %34any, %33any
       jmp label4(%33any, %34any)
-    label4(local=false)(35any, 36any):
+    label4(local=false)(%35any, %36any):
       jl label5, label2(%35any), %36any, $100
     label5(local=false)():
       movq %39any, %35any
@@ -1201,6 +1201,6 @@ let%expect_test "CBranch with both labels the same with different arguments" =
       cmove %39any, %34any
       cmove %40any, %33any
       jmp label2(%38any, %39any, %40any)
-    label2(local=false)(41any, 42any, 43any):
+    label2(local=false)(%41any, %42any, %43any):
       exit
   |}]

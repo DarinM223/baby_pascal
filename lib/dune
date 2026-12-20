@@ -11,7 +11,7 @@
    -A
    -warn-error
    +partial-match))
- (libraries containers containers-data logs logs.fmt))
+ (libraries containers containers-data logs))
 
 (ocamllex
  (modules lexer))

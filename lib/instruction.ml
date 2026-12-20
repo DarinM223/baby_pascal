@@ -219,7 +219,13 @@ module Writer = struct
       let pp_label fmt (_, l) = Format.fprintf fmt "%s" l
       let pp_first fmt = function
         | Entry -> ()
-        | Label (l, _info) -> Format.fprintf fmt "%a:" pp_label l
+        | Label (l, info) ->
+          let pp_reg fmt reg =
+            Format.fprintf fmt "%%%a" Cfg.Target.pp_reg reg
+          in
+          Format.fprintf fmt "%a(%a):" pp_label l
+            (Format.pp_print_list ~pp_sep:Utils.pp_sep pp_reg)
+            info.args
       let pp_middle fmt (Instruction instr) =
         Format.fprintf fmt "%a" Req.pp_instr instr
       let pp_last fmt = function

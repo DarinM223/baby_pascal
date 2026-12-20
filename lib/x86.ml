@@ -576,8 +576,9 @@ module Printer = struct
   let pp_first fmt = function
     | Entry -> ()
     | Label (l, info) ->
+      let pp_reg fmt reg = Target.pp_operand fmt (Reg reg) in
       Format.fprintf fmt "%a(local=%b)(%a):" pp_label l info.local
-        (Format.pp_print_list ~pp_sep:Utils.pp_sep Target.pp_reg)
+        (Format.pp_print_list ~pp_sep:Utils.pp_sep pp_reg)
         info.args
   let pp_middle fmt (Instruction instr) =
     Format.fprintf fmt "%a" Target.pp_instr instr
