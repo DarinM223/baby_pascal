@@ -413,6 +413,9 @@ module Select = struct
              (pcopy ~dests:[ tmp1 ] ~srcs:[ src1 ])
         @> mul @> mov ~dest ~src:tmp4 @> k dest
       | Float, Ast.Mul -> reuse_bop @@ float_width "mul" src1_width
+      | Int, Ast.Shl -> reuse_bop @@ int_width "shl" src1_width
+      | Int, Ast.UShr -> reuse_bop @@ int_width "shr" src1_width
+      | Int, Ast.SShr -> reuse_bop @@ int_width "asr" src1_width
       | Int, Ast.Div ->
         let tmp1 = Reg (constrained Regs.rax (fresh_vreg Int src1_width)) in
         let tmp2 = Reg (fresh_vreg Int src1_width) in

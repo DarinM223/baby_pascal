@@ -375,6 +375,9 @@ module Select = struct
       | Float, Ast.Sub -> mk_bop "fsub"
       | Int, Ast.Mul -> mk_bop "mul"
       | Float, Ast.Mul -> mk_bop "fmul"
+      | Int, Ast.Shl -> mk_bop "lsl"
+      | Int, Ast.UShr -> mk_bop "lsr"
+      | Int, Ast.SShr -> mk_bop "asr"
       | Int, Ast.Div -> mk_bop "sdiv" (* signed because we used idiv in X86 *)
       | Float, Ast.Div -> mk_bop "fdiv"
       | Int, Ast.Eq -> reuse_cond (instr_of_cond Eq)

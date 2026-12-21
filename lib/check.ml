@@ -131,6 +131,24 @@ let rec check_expr ?(inside_selector = false) genv venv fenv = function
     let ((l_typ, _) as l_expr) = check_expr genv venv fenv l in
     let ((r_typ, _) as r_expr) = check_expr genv venv fenv r in
     begin match bop with
+    | Shl | SShr | UShr ->
+      begin match widen_integer_types (l_typ, r_typ) with
+      | Some typ' -> widen_expression typ' (typ', Bop (bop, l_expr, r_expr))
+      | None ->
+        begin match l_typ with
+        | TInteger64 | TInteger32 | TInteger16 | TPointer _ ->
+          if r_typ <> l_typ then
+            failwith
+              (Format.asprintf
+                 "Right expression is different, expected %a got %a" pp_typ
+                 l_typ pp_typ r_typ)
+          else (l_typ, Bop (bop, l_expr, r_expr))
+        | _ ->
+          failwith
+            (Format.asprintf "Left expression is different, expected %a got %a"
+               pp_typ TInteger64 pp_typ l_typ)
+        end
+      end
     | Add | Sub | Mul | Div ->
       begin match
         (widen_integer_types (l_typ, r_typ), widen_float_types (l_typ, r_typ))

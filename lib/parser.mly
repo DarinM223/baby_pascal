@@ -1,5 +1,5 @@
 %token SEMI COLON EQUALS NEQUALS ASSIGN LPAREN RPAREN LBRACK RBRACK LBRACE RBRACE COMMA DOT DOTDOT AMPER EXPONENT ATSIGN RECORD
-%token PLUS MINUS TIMES DIV NOT AND OR LT LE GT GE
+%token PLUS MINUS TIMES DIV NOT AND OR LT LE GT GE LSL LSR ASR
 %token VAR TYPE
 %token TRUE FALSE
 %token FUNCTION PROCEDURE BEGIN END IF THEN ELSE WHILE DO ALLOCA OF EXTERN CAST
@@ -14,6 +14,7 @@
 %left AND OR
 %left EQUALS NEQUALS
 %left LT LE GT GE
+%left LSL LSR ASR
 %left PLUS MINUS
 %left TIMES DIV
 %nonassoc NOT
@@ -154,6 +155,9 @@ expr:
 | lhs = expr DIV rhs = expr {Ast.Bop (Div, lhs, rhs)}
 | lhs = expr PLUS rhs = expr {Ast.Bop (Add, lhs, rhs)}
 | lhs = expr MINUS rhs = expr {Ast.Bop (Sub, lhs, rhs)}
+| lhs = expr LSL rhs = expr {Ast.Bop (Shl, lhs, rhs)}
+| lhs = expr LSR rhs = expr {Ast.Bop (UShr, lhs, rhs)}
+| lhs = expr ASR rhs = expr {Ast.Bop (SShr, lhs, rhs)}
 | lhs = expr AND rhs = expr {Ast.Bop (And, lhs, rhs)}
 | lhs = expr OR rhs = expr {Ast.Bop (Or, lhs, rhs)}
 | f = IDENT LPAREN exprs = separated_list(COMMA, expr) RPAREN {Ast.Call (f, exprs)}

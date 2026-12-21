@@ -50,6 +50,9 @@ type bop =
   | Sub
   | Mul
   | Div
+  | Shl  (** Left shift *)
+  | UShr  (** Unsigned right shift *)
+  | SShr  (** Signed right shift*)
   | And
   | Or
   | Eq
@@ -65,6 +68,9 @@ let pp_bop fmt = function
   | Sub -> Format.fprintf fmt "-"
   | Mul -> Format.fprintf fmt "*"
   | Div -> Format.fprintf fmt "/"
+  | Shl -> Format.fprintf fmt "<<"
+  | UShr -> Format.fprintf fmt ">>"
+  | SShr -> Format.fprintf fmt ">>>"
   | And -> Format.fprintf fmt "&&"
   | Or -> Format.fprintf fmt "||"
   | Eq -> Format.fprintf fmt "=="
