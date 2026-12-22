@@ -1,5 +1,5 @@
 %token SEMI COLON EQUALS NEQUALS ASSIGN LPAREN RPAREN LBRACK RBRACK LBRACE RBRACE COMMA DOT DOTDOT AMPER EXPONENT ATSIGN RECORD
-%token PLUS MINUS TIMES DIV NOT AND OR LT LE GT GE LSL LSR ASR
+%token PLUS MINUS TIMES DIV MOD NOT AND OR LT LE GT GE LSL LSR ASR
 %token VAR TYPE
 %token TRUE FALSE
 %token FUNCTION PROCEDURE BEGIN END IF THEN ELSE WHILE DO ALLOCA OF EXTERN CAST
@@ -16,7 +16,7 @@
 %left LT LE GT GE
 %left LSL LSR ASR
 %left PLUS MINUS
-%left TIMES DIV
+%left TIMES DIV MOD
 %nonassoc NOT
 
 %start <Ast.stmt Ast.program> program
@@ -153,6 +153,7 @@ expr:
 | lhs = expr LE rhs = expr {Ast.Bop (Le, lhs, rhs)}
 | lhs = expr TIMES rhs = expr {Ast.Bop (Mul, lhs, rhs)}
 | lhs = expr DIV rhs = expr {Ast.Bop (Div, lhs, rhs)}
+| lhs = expr MOD rhs = expr {Ast.Bop (Mod, lhs, rhs)}
 | lhs = expr PLUS rhs = expr {Ast.Bop (Add, lhs, rhs)}
 | lhs = expr MINUS rhs = expr {Ast.Bop (Sub, lhs, rhs)}
 | lhs = expr LSL rhs = expr {Ast.Bop (Shl, lhs, rhs)}

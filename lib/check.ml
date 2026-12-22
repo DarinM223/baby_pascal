@@ -149,7 +149,7 @@ let rec check_expr ?(inside_selector = false) genv venv fenv = function
                pp_typ TInteger64 pp_typ l_typ)
         end
       end
-    | Add | Sub | Mul | Div ->
+    | Add | Sub | Mul | Div | Mod ->
       begin match
         (widen_integer_types (l_typ, r_typ), widen_float_types (l_typ, r_typ))
       with

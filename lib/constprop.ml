@@ -143,6 +143,7 @@ let apply_bop l r = function
   | Ast.UShr -> l lsr r
   | Ast.SShr -> l asr r
   | Ast.Div -> l / r
+  | Ast.Mod -> l mod r
   | Ast.And -> Int.logand l r
   | Ast.Or -> Int.logor l r
   | Ast.Eq -> if l = r then 1 else 0

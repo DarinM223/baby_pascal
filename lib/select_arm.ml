@@ -369,25 +369,26 @@ module Select = struct
                    dests)
       in
       begin match (src1_class, bop) with
-      | Int, Ast.Add -> mk_bop "add"
-      | Float, Ast.Add -> mk_bop "fadd"
-      | Int, Ast.Sub -> mk_bop "sub"
-      | Float, Ast.Sub -> mk_bop "fsub"
-      | Int, Ast.Mul -> mk_bop "mul"
-      | Float, Ast.Mul -> mk_bop "fmul"
-      | Int, Ast.Shl -> mk_bop "lsl"
-      | Int, Ast.UShr -> mk_bop "lsr"
-      | Int, Ast.SShr -> mk_bop "asr"
-      | Int, Ast.Div -> mk_bop "sdiv" (* signed because we used idiv in X86 *)
-      | Float, Ast.Div -> mk_bop "fdiv"
-      | Int, Ast.Eq -> reuse_cond (instr_of_cond Eq)
-      | Int, Ast.Neq -> reuse_cond (instr_of_cond Ne)
-      | Int, Ast.Lt -> reuse_cond (instr_of_cond Lt)
-      | Int, Ast.Le -> reuse_cond (instr_of_cond Le)
-      | Int, Ast.Gt -> reuse_cond (instr_of_cond Gt)
-      | Int, Ast.Ge -> reuse_cond (instr_of_cond Ge)
-      | Int, Ast.And -> mk_bop "and"
-      | Int, Ast.Or -> mk_bop "orr"
+      | Int, Add -> mk_bop "add"
+      | Float, Add -> mk_bop "fadd"
+      | Int, Sub -> mk_bop "sub"
+      | Float, Sub -> mk_bop "fsub"
+      | Int, Mul -> mk_bop "mul"
+      | Float, Mul -> mk_bop "fmul"
+      | Int, Shl -> mk_bop "lsl"
+      | Int, UShr -> mk_bop "lsr"
+      | Int, SShr -> mk_bop "asr"
+      | Int, Div -> mk_bop "sdiv" (* signed because we used idiv in X86 *)
+      | Float, Div -> mk_bop "fdiv"
+      | Int, Mod -> failwith "integer modulo not implemented for ARM yet"
+      | Int, Eq -> reuse_cond (instr_of_cond Eq)
+      | Int, Neq -> reuse_cond (instr_of_cond Ne)
+      | Int, Lt -> reuse_cond (instr_of_cond Lt)
+      | Int, Le -> reuse_cond (instr_of_cond Le)
+      | Int, Gt -> reuse_cond (instr_of_cond Gt)
+      | Int, Ge -> reuse_cond (instr_of_cond Ge)
+      | Int, And -> mk_bop "and"
+      | Int, Or -> mk_bop "orr"
       | Float, op ->
         failwith
         @@ Format.asprintf "Floating point operator for %a not implemented yet"

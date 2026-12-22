@@ -50,6 +50,7 @@ type bop =
   | Sub
   | Mul
   | Div
+  | Mod
   | Shl  (** Left shift *)
   | UShr  (** Unsigned right shift *)
   | SShr  (** Signed right shift*)
@@ -68,6 +69,7 @@ let pp_bop fmt = function
   | Sub -> Format.fprintf fmt "-"
   | Mul -> Format.fprintf fmt "*"
   | Div -> Format.fprintf fmt "/"
+  | Mod -> Format.fprintf fmt "%%"
   | Shl -> Format.fprintf fmt "<<"
   | UShr -> Format.fprintf fmt ">>"
   | SShr -> Format.fprintf fmt ">>>"
