@@ -391,9 +391,9 @@ module Select = struct
       in
       begin match (src1_class, bop) with
       | Int, Add -> reuse_bop @@ int_width "add" src1_width
-      | Float, Add -> reuse_bop @@ float_width "add" src1_width
+      | Float, Add -> reuse_bop @@ float_width "adds" src1_width
       | Int, Sub -> reuse_bop @@ int_width "sub" src1_width
-      | Float, Sub -> reuse_bop @@ float_width "sub" src1_width
+      | Float, Sub -> reuse_bop @@ float_width "subs" src1_width
       | Int, Mul ->
         let tmp1 = Reg (constrained Regs.rax (fresh_vreg Int src1_width)) in
         let tmp2 = Reg (fresh_vreg Int src1_width) in
@@ -412,7 +412,7 @@ module Select = struct
              (RegSet.of_list Regs.[ Physical rax; Physical rdx ])
              (pcopy ~dests:[ tmp1 ] ~srcs:[ src1 ])
         @> mul @> mov ~dest ~src:tmp4 @> k dest
-      | Float, Mul -> reuse_bop @@ float_width "mul" src1_width
+      | Float, Mul -> reuse_bop @@ float_width "muls" src1_width
       | Int, Shl -> reuse_bop @@ int_width "shl" src1_width
       | Int, UShr -> reuse_bop @@ int_width "shr" src1_width
       | Int, SShr -> reuse_bop @@ int_width "asr" src1_width
@@ -447,7 +447,30 @@ module Select = struct
         @> cqto @> div
         @> mov ~dest ~src:(if bop = Div then tmp5 else tmp6)
         @> k dest
-      | Float, Div -> reuse_bop @@ float_width "div" src1_width
+      | Float, Div -> reuse_bop @@ float_width "divs" src1_width
+      | Float, Mod ->
+        (* given xmm0 = x, xmm1 = y:
+           movaps  xmm2, xmm0    // Copy x to xmm2
+           divss   xmm2, xmm1    // xmm2 = x / y
+           roundss xmm2, xmm2, 3 // xmm2 = trunc(x / y) (Mode 3 = truncate)
+           mulss   xmm2, xmm1    // xmm2 = trunc(x / y) * y
+           subss   xmm0, xmm2    // xmm0 = x - (trunc(x / y) * y) *)
+        let tmp1 = Reg (fresh_vreg Float src1_width) in
+        let tmp2 = Reg (fresh_vreg Float src1_width) in
+        let tmp3 = Reg (fresh_vreg Float src1_width) in
+        let tmp4 = Reg (fresh_vreg Float src1_width) in
+        instr (float_width "movap" src1_width) ~defs:[ tmp1 ] ~uses:[ src1 ]
+        @> reuse_instr tmp1 tmp2
+             (instr (float_width "divs" src1_width) ~defs:[] ~uses:[ src2 ])
+        @> instr
+             (float_width "rounds" src1_width)
+             ~defs:[ reuse_op tmp2 tmp3 ]
+             ~uses:[ tmp2; Imm 3 ]
+        @> reuse_instr tmp3 tmp4
+             (instr (float_width "muls" src1_width) ~defs:[] ~uses:[ src2 ])
+        @> reuse_instr src1 dest
+             (instr (float_width "subs" src1_width) ~defs:[] ~uses:[ tmp4 ])
+        @> k dest
       | Int, And ->
         (* todo: change to use bitwise and since we use that in value numbering *)
         let tmp = Reg (fresh_vreg Int src1_width) in

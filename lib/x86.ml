@@ -391,8 +391,8 @@ module Target = struct
     | width ->
       invalid_arg @@ Format.asprintf "unsupported integer move width: %d" width
   let float_width instr = function
-    | 4 -> instr ^ "ss"
-    | 8 -> instr ^ "sd"
+    | 4 -> instr ^ "s"
+    | 8 -> instr ^ "d"
     | width ->
       invalid_arg
       @@ Format.asprintf "unsupported floating-point move width: %d" width

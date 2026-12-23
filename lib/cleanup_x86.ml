@@ -205,7 +205,7 @@ let cleanup (state : Select_x86.State.t) (tmp_int : Target.physical_reg)
         tail
         @@ Target.mov ~dest:tmp ~src:first_use
         @> Target.instr
-             (Target.float_width "ucomi" (width_of_operand first_use))
+             (Target.float_width "ucomis" (width_of_operand first_use))
              ~defs:[ tmp ] ~uses
         @> Target.instr instr ~defs:[]
              ~uses:[ Label { typ = TDouble; label = l1; args = [] } ]

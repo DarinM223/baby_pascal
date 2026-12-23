@@ -380,7 +380,25 @@ module Select = struct
       | Int, SShr -> mk_bop "asr"
       | Int, Div -> mk_bop "sdiv" (* signed because we used idiv in X86 *)
       | Float, Div -> mk_bop "fdiv"
-      | Int, Mod -> failwith "integer modulo not implemented for ARM yet"
+      | Int, Mod ->
+        (* x2 = x0 / x1
+           x2 = x0 - (x2 * x1) *)
+        let tmp1 = Reg (state.fresh_vreg Int src1_width) in
+        instr "sdiv" ~defs:[ tmp1 ] ~uses:[ src1; src2 ]
+        @> instr "msub" ~defs:[ reuse_op tmp1 dest ] ~uses:[ tmp1; src2; src1 ]
+        @> k dest
+      | Float, Mod ->
+        (* d2 = d0 / d1
+           d2 = trunc(d2)
+           d2 = d0 - (d2 * d1) *)
+        let tmp1 = Reg (state.fresh_vreg Float src1_width) in
+        let tmp2 = Reg (state.fresh_vreg Float src1_width) in
+        instr "fdiv" ~defs:[ tmp1 ] ~uses:[ src1; src2 ]
+        @> instr "frintz" ~defs:[ reuse_op tmp1 tmp2 ] ~uses:[ tmp1 ]
+        @> instr "fnmsub"
+             ~defs:[ reuse_op tmp2 dest ]
+             ~uses:[ tmp2; src2; src1 ]
+        @> k dest
       | Int, Eq -> reuse_cond (instr_of_cond Eq)
       | Int, Neq -> reuse_cond (instr_of_cond Ne)
       | Int, Lt -> reuse_cond (instr_of_cond Lt)
