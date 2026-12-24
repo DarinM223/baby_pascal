@@ -82,7 +82,7 @@ let block_args graph =
 
 type lattice =
   | NeverDefined
-  | Defined of int
+  | Defined of int64
   | OverDefined
 [@@deriving show, eq]
 
@@ -133,25 +133,27 @@ let rec remove_consecutive_duplicates = function
     else a :: remove_consecutive_duplicates (b :: rest)
 
 let apply_uop arg = function
-  | Ast.Not -> if arg <> 0 then 0 else 1
+  | Ast.Not -> if arg <> 0L then 0L else 1L
 
-let apply_bop l r = function
+let apply_bop l r =
+  let open CCInt64 in
+  function
   | Ast.Add -> l + r
   | Ast.Sub -> l - r
   | Ast.Mul -> l * r
-  | Ast.Shl -> l lsl r
-  | Ast.UShr -> l lsr r
-  | Ast.SShr -> l asr r
+  | Ast.Shl -> shift_left l (to_int r)
+  | Ast.UShr -> shift_right_logical l (to_int r)
+  | Ast.SShr -> shift_right l (to_int r)
   | Ast.Div -> l / r
   | Ast.Mod -> l mod r
-  | Ast.And -> Int.logand l r
-  | Ast.Or -> Int.logor l r
-  | Ast.Eq -> if l = r then 1 else 0
-  | Ast.Neq -> if l = r then 0 else 1
-  | Ast.Lt -> if l < r then 1 else 0
-  | Ast.Le -> if l <= r then 1 else 0
-  | Ast.Gt -> if l > r then 1 else 0
-  | Ast.Ge -> if l >= r then 1 else 0
+  | Ast.And -> logand l r
+  | Ast.Or -> logor l r
+  | Ast.Eq -> if l = r then 1L else 0L
+  | Ast.Neq -> if l = r then 0L else 1L
+  | Ast.Lt -> if l < r then 1L else 0L
+  | Ast.Le -> if l <= r then 1L else 0L
+  | Ast.Gt -> if l > r then 1L else 0L
+  | Ast.Ge -> if l >= r then 1L else 0L
 
 let apply_cond l r = function
   | Graph.Cond.LT -> l < r
@@ -374,8 +376,8 @@ let constprop (block_args : OperandSet.t NameMap.t)
             fun _ -> ()
           | Defined l, Defined r ->
             Logs.debug (fun m ->
-                m "Block %d branches both defined as %d, %d with cond %a\n" uid
-                  l r Target.pp_cond cond);
+                m "Block %d branches both defined as %Ld, %Ld with cond %a\n"
+                  uid l r Target.pp_cond cond);
             set_cond_executable (apply_cond l r cond)
         in
         Flow.Dataflow flow

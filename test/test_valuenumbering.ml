@@ -7,8 +7,8 @@ let test_simple () =
     let open Normalize.Cfg in
     let reg = reg TInteger64 in
     unfocus
-    @@ instruction (assign ~src:(Const 1) ~dest:(reg "a"))
-    @@ instruction (assign ~src:(Const 2) ~dest:(reg "b"))
+    @@ instruction (assign ~src:(Const 1L) ~dest:(reg "a"))
+    @@ instruction (assign ~src:(Const 2L) ~dest:(reg "b"))
     @@ instruction (bop Add ~dest:(reg "c") ~src1:(reg "a") ~src2:(reg "b"))
     @@ instruction (bop Add ~dest:(reg "d") ~src1:(reg "a") ~src2:(reg "b"))
     @@ instruction (bop Mul ~dest:(reg "e") ~src1:(reg "c") ~src2:(reg "d"))
@@ -23,10 +23,10 @@ let test_simple () =
     let open Normalize.Cfg in
     let reg = reg TInteger64 in
     unfocus
-    @@ instruction (assign ~src:(Const 1) ~dest:(reg "a"))
-    @@ instruction (assign ~src:(Const 2) ~dest:(reg "b"))
-    @@ instruction (assign ~src:(Const 3) ~dest:(reg "c"))
-    @@ instruction (assign ~src:(Const 9) ~dest:(reg "e"))
+    @@ instruction (assign ~src:(Const 1L) ~dest:(reg "a"))
+    @@ instruction (assign ~src:(Const 2L) ~dest:(reg "b"))
+    @@ instruction (assign ~src:(Const 3L) ~dest:(reg "c"))
+    @@ instruction (assign ~src:(Const 9L) ~dest:(reg "e"))
     @@ instruction
          (call ~dest:(reg "f")
             (Label (TPointer (TFunction ([], Some TInteger64)), (100, "f"), []))
@@ -50,11 +50,11 @@ let test_phis () =
     let open Normalize.Cfg in
     let reg = reg TInteger64 in
     unfocus
-    @@ instruction (assign ~src:(Const 1) ~dest:(reg "a"))
-    @@ instruction (assign ~src:(Const 2) ~dest:(reg "b"))
+    @@ instruction (assign ~src:(Const 1L) ~dest:(reg "a"))
+    @@ instruction (assign ~src:(Const 2L) ~dest:(reg "b"))
     @@ instruction (bop Add ~dest:(reg "c") ~src1:(reg "a") ~src2:(reg "b"))
     @@ cbranch
-         ~args:[ reg "a"; Const 0 ]
+         ~args:[ reg "a"; Const 0L ]
          EQ ~ifso:(1, "label1") ~ifnot:(2, "label2")
     @@ label (1, "label1")
     @@ instruction (bop Add ~dest:(reg "d") ~src1:(reg "a") ~src2:(reg "b"))
@@ -77,17 +77,17 @@ let test_phis () =
     let open Normalize.Cfg in
     let reg = reg TInteger64 in
     unfocus
-    @@ instruction (assign ~src:(Const 1) ~dest:(reg "a"))
-    @@ instruction (assign ~src:(Const 2) ~dest:(reg "b"))
-    @@ instruction (assign ~src:(Const 3) ~dest:(reg "c"))
-    @@ cbranch ~args:[ Const 1; Const 0 ] EQ ~ifso:(1, "label1")
+    @@ instruction (assign ~src:(Const 1L) ~dest:(reg "a"))
+    @@ instruction (assign ~src:(Const 2L) ~dest:(reg "b"))
+    @@ instruction (assign ~src:(Const 3L) ~dest:(reg "c"))
+    @@ cbranch ~args:[ Const 1L; Const 0L ] EQ ~ifso:(1, "label1")
          ~ifnot:(2, "label2")
     @@ label (1, "label1")
     @@ branch (3, "label3")
     @@ label (2, "label2")
     @@ label (3, "label3")
-    @@ instruction (assign ~src:(Const 9) ~dest:(reg "f"))
-    @@ instruction (assign ~src:(Const 27) ~dest:(reg "g"))
+    @@ instruction (assign ~src:(Const 9L) ~dest:(reg "f"))
+    @@ instruction (assign ~src:(Const 27L) ~dest:(reg "g"))
     @@ instruction
          (call ~dest:(reg "h")
             (Label
@@ -112,12 +112,12 @@ let test_phis_reverse_postorder () =
     let open Normalize.Cfg in
     let reg = reg TInteger64 in
     unfocus
-    @@ instruction (assign ~src:(Const 1) ~dest:(reg "a"))
-    @@ instruction (assign ~src:(Const 2) ~dest:(reg "b"))
+    @@ instruction (assign ~src:(Const 1L) ~dest:(reg "a"))
+    @@ instruction (assign ~src:(Const 2L) ~dest:(reg "b"))
     @@ instruction (bop Add ~dest:(reg "c") ~src1:(reg "a") ~src2:(reg "b"))
     @@ cbranch
          ~ifso_args:[ reg "c" ]
-         ~args:[ reg "a"; Const 0 ]
+         ~args:[ reg "a"; Const 0L ]
          EQ ~ifso:(2, "label2") ~ifnot:(1, "label1")
     @@ label (1, "label1")
     @@ instruction (bop Add ~dest:(reg "d") ~src1:(reg "a") ~src2:(reg "b"))
@@ -131,14 +131,14 @@ let test_phis_reverse_postorder () =
     let open Normalize.Cfg in
     let reg = reg TInteger64 in
     unfocus
-    @@ instruction (assign ~src:(Const 1) ~dest:(reg "a"))
-    @@ instruction (assign ~src:(Const 2) ~dest:(reg "b"))
-    @@ instruction (assign ~src:(Const 3) ~dest:(reg "c"))
-    @@ cbranch ~args:[ Const 1; Const 0 ] EQ ~ifso:(2, "label2")
+    @@ instruction (assign ~src:(Const 1L) ~dest:(reg "a"))
+    @@ instruction (assign ~src:(Const 2L) ~dest:(reg "b"))
+    @@ instruction (assign ~src:(Const 3L) ~dest:(reg "c"))
+    @@ cbranch ~args:[ Const 1L; Const 0L ] EQ ~ifso:(2, "label2")
          ~ifnot:(1, "label1")
     @@ label (1, "label1")
     @@ label (2, "label2")
-    @@ instruction (assign ~src:(Const 9) ~dest:(reg "e"))
+    @@ instruction (assign ~src:(Const 9L) ~dest:(reg "e"))
     @@ focus_entry empty
   in
   let extra = Normalize.Cfg.precalculate_edges cfg in
@@ -158,13 +158,13 @@ let test_loop_backedge () =
     let open Normalize.Cfg in
     let reg = reg TInteger64 in
     unfocus
-    @@ instruction (assign ~src:(Const 1) ~dest:(reg "a"))
-    @@ instruction (assign ~src:(Const 2) ~dest:(reg "b"))
+    @@ instruction (assign ~src:(Const 1L) ~dest:(reg "a"))
+    @@ instruction (assign ~src:(Const 2L) ~dest:(reg "b"))
     @@ instruction (bop Add ~dest:(reg "c") ~src1:(reg "a") ~src2:(reg "b"))
     @@ branch ~args:[ reg "c" ] (1, "label1")
     @@ label ~args:[ (TInteger64, name "z") ] (1, "label1")
     @@ cbranch
-         ~args:[ reg "z"; Const 0 ]
+         ~args:[ reg "z"; Const 0L ]
          EQ ~ifso:(3, "label3") ~ifnot:(2, "label2")
     @@ label (2, "label2")
     @@ instruction (bop Add ~dest:(reg "d") ~src1:(reg "a") ~src2:(reg "b"))
@@ -177,13 +177,13 @@ let test_loop_backedge () =
     let open Normalize.Cfg in
     let reg = reg TInteger64 in
     unfocus
-    @@ instruction (assign ~src:(Const 1) ~dest:(reg "a"))
-    @@ instruction (assign ~src:(Const 2) ~dest:(reg "b"))
-    @@ instruction (assign ~src:(Const 3) ~dest:(reg "c"))
+    @@ instruction (assign ~src:(Const 1L) ~dest:(reg "a"))
+    @@ instruction (assign ~src:(Const 2L) ~dest:(reg "b"))
+    @@ instruction (assign ~src:(Const 3L) ~dest:(reg "c"))
     @@ branch ~args:[ reg "c" ] (1, "label1")
     @@ label ~args:[ (TInteger64, name "z") ] (1, "label1")
     @@ cbranch
-         ~args:[ reg "z"; Const 0 ]
+         ~args:[ reg "z"; Const 0L ]
          EQ ~ifso:(3, "label3") ~ifnot:(2, "label2")
     @@ label (2, "label2")
     @@ branch ~args:[ reg "c" ] (1, "label1")
@@ -208,7 +208,7 @@ let test_simplify () =
     let open Normalize.Cfg in
     let reg = reg TInteger64 in
     unfocus
-    @@ instruction (assign ~src:(Const 0) ~dest:(reg "zero"))
+    @@ instruction (assign ~src:(Const 0L) ~dest:(reg "zero"))
     @@ instruction
          (call ~dest:(reg "a")
             (Label (TPointer (TFunction ([], Some TInteger64)), (100, "z"), []))
@@ -217,7 +217,7 @@ let test_simplify () =
          (call ~dest:(reg "b")
             (Label (TPointer (TFunction ([], Some TInteger64)), (100, "z"), []))
             [])
-    @@ instruction (bop Add ~dest:(reg "c") ~src1:(Const 0) ~src2:(reg "a"))
+    @@ instruction (bop Add ~dest:(reg "c") ~src1:(Const 0L) ~src2:(reg "a"))
     @@ instruction (bop Add ~dest:(reg "d") ~src1:(reg "c") ~src2:(reg "zero"))
     @@ instruction (bop And ~dest:(reg "e") ~src1:(reg "a") ~src2:(reg "b"))
     @@ instruction (bop Or ~dest:(reg "f") ~src1:(reg "a") ~src2:(reg "e"))
@@ -240,7 +240,7 @@ let test_simplify () =
          (call ~dest:(reg "b")
             (Label (TPointer (TFunction ([], Some TInteger64)), (100, "z"), []))
             [])
-    @@ instruction (assign ~src:(Const (-1)) ~dest:(reg "i"))
+    @@ instruction (assign ~src:(Const (-1L)) ~dest:(reg "i"))
     @@ return ~uses:[ reg "i" ]
     @@ focus_entry empty
   in

@@ -6,14 +6,14 @@ let test_example_1 () =
     Ast.Group
       [
         Declare ("a", TInteger64);
-        Assign (Var "a", Bop (Add, Int 1, Bop (Mul, Int 2, Int 3)));
+        Assign (Var "a", Bop (Add, Int 1L, Bop (Mul, Int 2L, Int 3L)));
         If
-          ( Bop (And, Bop (Eq, Var "a", Int 1), Bop (Lt, Var "a", Int 5)),
+          ( Bop (And, Bop (Eq, Var "a", Int 1L), Bop (Lt, Var "a", Int 5L)),
             While
-              ( Bop (And, Bop (Eq, Var "a", Int 1), Bop (Lt, Var "a", Int 5)),
-                Assign (Var "a", Bop (Add, Var "a", Int 1)) ),
+              ( Bop (And, Bop (Eq, Var "a", Int 1L), Bop (Lt, Var "a", Int 5L)),
+                Assign (Var "a", Bop (Add, Var "a", Int 1L)) ),
             Group
-              [ Declare ("result", TInteger64); Assign (Var "result", Int 60) ]
+              [ Declare ("result", TInteger64); Assign (Var "result", Int 60L) ]
           );
       ]
   in
@@ -26,36 +26,36 @@ let test_example_1 () =
     let reg = reg TInteger64 in
     unfocus
     @@ instruction
-         (bop Ast.Mul ~src1:(Const 2) ~src2:(Const 3) ~dest:(reg "tmp0"))
+         (bop Ast.Mul ~src1:(Const 2L) ~src2:(Const 3L) ~dest:(reg "tmp0"))
     @@ instruction
-         (bop Ast.Add ~src1:(Const 1) ~src2:(reg "tmp0") ~dest:(reg "tmp1"))
+         (bop Ast.Add ~src1:(Const 1L) ~src2:(reg "tmp0") ~dest:(reg "tmp1"))
     @@ instruction (assign ~src:(reg "tmp1") ~dest:(reg "a"))
     @@ cbranch
-         ~args:[ reg "a"; Const 1 ]
+         ~args:[ reg "a"; Const 1L ]
          EQ ~ifso:(3, "label3") ~ifnot:(2, "label2")
     @@ label (1, "label1")
     @@ branch (4, "label4")
     @@ label (2, "label2")
-    @@ instruction (assign ~src:(Const 60) ~dest:(reg "result"))
+    @@ instruction (assign ~src:(Const 60L) ~dest:(reg "result"))
     @@ branch (6, "label6")
     @@ label (3, "label3")
     @@ cbranch
-         ~args:[ reg "a"; Const 5 ]
+         ~args:[ reg "a"; Const 5L ]
          LT ~ifso:(1, "label1") ~ifnot:(2, "label2")
     @@ label (4, "label4")
     @@ cbranch
-         ~args:[ reg "a"; Const 1 ]
+         ~args:[ reg "a"; Const 1L ]
          EQ ~ifso:(7, "label7") ~ifnot:(6, "label6")
     @@ label (5, "label5")
     @@ instruction
-         (bop Ast.Add ~src1:(reg "a") ~src2:(Const 1) ~dest:(reg "tmp2"))
+         (bop Ast.Add ~src1:(reg "a") ~src2:(Const 1L) ~dest:(reg "tmp2"))
     @@ instruction (assign ~src:(reg "tmp2") ~dest:(reg "a"))
     @@ branch (4, "label4")
     @@ label (6, "label6")
     @@ exit
     @@ label (7, "label7")
     @@ cbranch
-         ~args:[ reg "a"; Const 5 ]
+         ~args:[ reg "a"; Const 5L ]
          LT ~ifso:(5, "label5") ~ifnot:(6, "label6")
     @@ focus_entry empty
   in
@@ -72,7 +72,7 @@ let test_map_first_last () =
   let cfg =
     unfocus
     @@ label (1, "")
-    @@ instruction (assign ~src:(Const 60) ~dest:(reg "result"))
+    @@ instruction (assign ~src:(Const 60L) ~dest:(reg "result"))
     @@ branch (2, "")
     @@ label (2, "")
     @@ exit @@ focus_entry empty
@@ -100,7 +100,7 @@ let test_map_first_last () =
     ( Head
         ( First
             (Label ((1, ""), { local = false; args = [ name "a"; name "b" ] })),
-          Instruction (assign ~src:(Const 60) ~dest:(reg "result")) ),
+          Instruction (assign ~src:(Const 60L) ~dest:(reg "result")) ),
       Last (Branch (goto (2, "") [ reg "a"; reg "b" ], (2, ""))) )
   in
   (check (testable pp_zblock equal_zblock))
@@ -109,7 +109,7 @@ let test_map_first_last () =
   let expected =
     unfocus
     @@ label ~args:[ name "a"; name "b" ] (1, "")
-    @@ instruction (assign ~src:(Const 60) ~dest:(reg "result"))
+    @@ instruction (assign ~src:(Const 60L) ~dest:(reg "result"))
     @@ branch ~args:[ reg "a"; reg "b" ] (2, "")
     @@ label (2, "")
     @@ exit @@ focus_entry empty

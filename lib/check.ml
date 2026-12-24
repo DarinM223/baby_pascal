@@ -78,8 +78,8 @@ let rec widen_expression widened_typ (exp : Typed.expr) =
     (widened_typ, snd exp)
 
 let typ_of_integer i =
-  if i <= 32767 && i >= -32768 then TInteger16
-  else if i <= Int32.to_int Int32.max_int && i >= Int32.to_int Int32.min_int
+  if i <= 32767L && i >= -32768L then TInteger16
+  else if i <= Int64.of_int32 Int32.max_int && i >= Int64.of_int32 Int32.min_int
   then TInteger32
   else TInteger64
 
@@ -246,6 +246,7 @@ let rec check_expr ?(inside_selector = false) genv venv fenv = function
     begin match (expr, index) with
     | ( (TArray (array_typ, min_bound, max_bound), _),
         ((TInteger64 | TInteger32 | TInteger16), Int i) ) ->
+      let i = Int64.to_int i in
       if i >= min_bound && i < max_bound then (array_typ, result)
       else failwith (Format.sprintf "array index out of bounds: %d" i)
     | (TArray (array_typ, _, _), _), ((TInteger64 | TInteger32 | TInteger16), _)
@@ -282,7 +283,7 @@ let rec check_expr ?(inside_selector = false) genv venv fenv = function
     end
   | Addrof ((String _ | Array _) as expr) ->
     check_expr ~inside_selector genv venv fenv
-      (Addrof (ArrayIndex (expr, Int 0)))
+      (Addrof (ArrayIndex (expr, Int 0L)))
   | Addrof ((ArrayIndex _ | RecordField _) as expr) ->
     let typ, expr = check_expr ~inside_selector:true genv venv fenv expr in
     (TPointer typ, expr)
@@ -291,9 +292,9 @@ let rec check_expr ?(inside_selector = false) genv venv fenv = function
     let var = check_expr genv venv fenv var in
     begin match fst var with
     | TArray (typ, _min_bound, _max_bound) ->
-      (TPointer typ, ArrayIndex (var, (TInteger64, Typed.Int 0)))
+      (TPointer typ, ArrayIndex (var, (TInteger64, Typed.Int 0L)))
     | TRecord _ as typ ->
-      (TPointer typ, ArrayIndex (var, (TInteger64, Typed.Int 0)))
+      (TPointer typ, ArrayIndex (var, (TInteger64, Typed.Int 0L)))
     | typ -> (TPointer typ, Addrof var)
     end
   | Addrof expr ->

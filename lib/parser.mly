@@ -6,7 +6,7 @@
 %token INT64 INT32 INT16 BOOLEAN VOID SINGLE DOUBLE CHAR ARRAY
 %token<string> IDENT
 %token<string> STRING
-%token<int> INT
+%token<int64> INT
 %token<float> FLOAT
 %token<char> CHAR_LIT
 %token EOF
@@ -57,7 +57,7 @@ binding:
   {let ids, typ = r in List.map (fun id -> (id, typ)) ids}
 
 array_range:
-| min_bound = INT DOTDOT max_bound = INT {(min_bound, max_bound)}
+| min_bound = INT DOTDOT max_bound = INT {(Int64.to_int min_bound, Int64.to_int max_bound)}
 
 typ:
 | LPAREN params = separated_list(COMMA, typ) RPAREN COLON ret = typ {Ast.TFunction (params, Some ret)}
@@ -126,7 +126,7 @@ lvalue:
 | e = lvalue EXPONENT {Ast.Deref e}
 
 rvalue:
-| ALLOCA i = INT {`Alloca i}
+| ALLOCA i = INT {`Alloca (Int64.to_int i)}
 | e = expr {`Exp e}
 
 expr:
@@ -134,7 +134,7 @@ expr:
 | LPAREN e = expr RPAREN {e}
 | ATSIGN e = expr {Ast.Addrof e}
 | e = expr EXPONENT {Ast.Deref e}
-| LBRACK init = expr SEMI size = INT RBRACK {Ast.Array (init, size)}
+| LBRACK init = expr SEMI size = INT RBRACK {Ast.Array (init, Int64.to_int size)}
 | lhs = expr LBRACK l = separated_nonempty_list(COMMA, expr) RBRACK
   {
   let rec go e = function

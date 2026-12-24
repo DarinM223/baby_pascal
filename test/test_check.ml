@@ -189,26 +189,26 @@ let widen_expressions =
   let open Ast in
   let open Ast.Typed in
   [
-    (TInteger64, (TInteger16, Int 1), (TInteger64, Int 1));
+    (TInteger64, (TInteger16, Int 1L), (TInteger64, Int 1L));
     (* widened_typ is expected to be a valid widened type
        obtained through widen_integer_types or widen_float_types *)
-    (TChar, (TInteger16, Int 1), (TChar, Int 1));
+    (TChar, (TInteger16, Int 1L), (TChar, Int 1L));
     ( TPointer TInteger64,
-      (TPointer TInteger16, Addrof (TInteger16, Int 1)),
-      (TPointer TInteger64, Addrof (TInteger64, Int 1)) );
+      (TPointer TInteger16, Addrof (TInteger16, Int 1L)),
+      (TPointer TInteger64, Addrof (TInteger64, Int 1L)) );
     ( TArray (TArray (TArray (TInteger64, 0, 5), 0, 6), 0, 7),
       ( TArray (TArray (TArray (TInteger16, 0, 5), 0, 6), 0, 7),
         Array
           ( ( TArray (TArray (TInteger16, 0, 5), 0, 6),
               Array
-                ((TArray (TInteger16, 0, 5), Array ((TInteger16, Int 0), 5)), 6)
+                ((TArray (TInteger16, 0, 5), Array ((TInteger16, Int 0L), 5)), 6)
             ),
             7 ) ),
       ( TArray (TArray (TArray (TInteger64, 0, 5), 0, 6), 0, 7),
         Array
           ( ( TArray (TArray (TInteger64, 0, 5), 0, 6),
               Array
-                ((TArray (TInteger64, 0, 5), Array ((TInteger64, Int 0), 5)), 6)
+                ((TArray (TInteger64, 0, 5), Array ((TInteger64, Int 0L), 5)), 6)
             ),
             7 ) ) );
   ]

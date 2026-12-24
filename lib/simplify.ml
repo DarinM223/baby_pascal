@@ -33,10 +33,10 @@ open struct
   let rec simplify_binop_instruction max_recurse =
     let open Undag.Target in
     function
-    | Ast.Add, Const i, Const j -> Some (Const (i + j))
+    | Ast.Add, Const i, Const j -> Some (Const CCInt64.(i + j))
     | Ast.Add, Const i, op2 ->
       simplify_binop_instruction max_recurse (Ast.Add, op2, Const i)
-    | Ast.Add, op1, Const 0 -> Some op1
+    | Ast.Add, op1, Const 0L -> Some op1
     | Ast.Add, op1, Instr (Bop (_, Ast.Sub, op2, op1'))
       when Undag.Target.equal_operand op1 op1' ->
       Some op2
@@ -44,11 +44,11 @@ open struct
       when Undag.Target.equal_operand op1 op1' ->
       Some op2
     | Ast.Add, op1, op2 -> simplify_associative max_recurse (Ast.Add, op1, op2)
-    | Ast.Mul, Const i, Const j -> Some (Const (i * j))
+    | Ast.Mul, Const i, Const j -> Some (Const CCInt64.(i * j))
     | Ast.Mul, Const i, op2 ->
       simplify_binop_instruction max_recurse (Ast.Mul, op2, Const i)
-    | Ast.Mul, _, Const 0 -> Some (Const 0)
-    | Ast.Mul, op1, Const 1 -> Some op1
+    | Ast.Mul, _, Const 0L -> Some (Const 0L)
+    | Ast.Mul, op1, Const 1L -> Some op1
     | (Ast.Mul, _, _) as instr ->
       instr
       |> try'
@@ -56,21 +56,21 @@ open struct
              simplify_associative max_recurse;
              simplify_commutative max_recurse Ast.Add;
            ]
-    | Ast.Div, Const i, Const j -> Some (Const (i / j))
-    | Ast.Div, Const 0, _ -> Some (Const 0)
+    | Ast.Div, Const i, Const j -> Some (Const CCInt64.(i / j))
+    | Ast.Div, Const 0L, _ -> Some (Const 0L)
     | Ast.Div, op1, op2 when Undag.Target.equal_operand op1 op2 ->
-      Some (Const 1)
-    | Ast.Div, op1, Const 1 -> Some op1
+      Some (Const 1L)
+    | Ast.Div, op1, Const 1L -> Some op1
     (* todo: check for overflow *)
     | Ast.Div, Instr (Bop (_, Ast.Mul, op1, op2)), op2'
       when Undag.Target.equal_operand op2 op2' ->
       Some op1
-    | Ast.And, Const i, Const j -> Some (Const (i land j))
+    | Ast.And, Const i, Const j -> Some (Const CCInt64.(i land j))
     | Ast.And, Const i, op2 ->
       simplify_binop_instruction max_recurse (Ast.And, op2, Const i)
     | Ast.And, op1, op2 when Undag.Target.equal_operand op1 op2 -> Some op1
-    | Ast.And, _, Const 0 -> Some (Const 0)
-    | Ast.And, op1, Const -1 -> Some op1
+    | Ast.And, _, Const 0L -> Some (Const 0L)
+    | Ast.And, op1, Const -1L -> Some op1
     | (Ast.And, _, _) as instr ->
       instr
       |> try'
@@ -80,8 +80,8 @@ open struct
              simplify_associative max_recurse;
              simplify_commutative max_recurse Ast.Or;
            ]
-    | Ast.Or, _, Const -1 -> Some (Const (-1))
-    | Ast.Or, op1, Const 0 -> Some op1
+    | Ast.Or, _, Const -1L -> Some (Const (-1L))
+    | Ast.Or, op1, Const 0L -> Some op1
     | Ast.Or, op1, op2 when Undag.Target.equal_operand op1 op2 -> Some op1
     | (Ast.Or, _, _) as instr ->
       instr
@@ -97,7 +97,7 @@ open struct
   and simplify_and_commutative = function
     | Ast.And, Instr (Uop (_, Ast.Not, op1)), op2
       when Undag.Target.equal_operand op1 op2 ->
-      Some (Const 0)
+      Some (Const 0L)
     | Ast.And, Instr (Bop (_, Ast.Or, op1, _)), op2
       when Undag.Target.equal_operand op1 op2 ->
       Some op2
@@ -111,10 +111,10 @@ open struct
   and simplify_or_logic = function
     | Ast.Or, x, Instr (Uop (_, Ast.Not, x'))
       when Undag.Target.equal_operand x x' ->
-      Some (Const (-1))
+      Some (Const (-1L))
     | Ast.Or, x, Instr (Uop (_, Ast.Not, Instr (Bop (_, Ast.And, x', _))))
       when Undag.Target.equal_operand x x' ->
-      Some (Const (-1))
+      Some (Const (-1L))
     | Ast.Or, x, Instr (Bop (_, Ast.And, x', _))
       when Undag.Target.equal_operand x x' ->
       Some x

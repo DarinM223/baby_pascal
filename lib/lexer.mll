@@ -79,11 +79,11 @@ rule token = parse
 | "not" {NOT}
 | "and" {AND}
 | "or" {OR}
-| "0x" hex+ as i { INT (int_of_string i) }
-| "0X" hex+ as i { INT (int_of_string i) }
+| "0x" hex+ as i { INT (Int64.of_string i) }
+| "0X" hex+ as i { INT (Int64.of_string i) }
 | digits '.' digits exponent? as f { FLOAT (float_of_string f) }
 | digits exponent as f { FLOAT (float_of_string f) }
-| digits as i { INT (int_of_string i) }
+| digits as i { INT (Int64.of_string i) }
 | ".." {DOTDOT}
 | '.' {DOT}
 | id as i {IDENT i}

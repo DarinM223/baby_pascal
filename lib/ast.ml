@@ -87,7 +87,7 @@ module Make (T : sig
 end) =
 struct
   type expr' =
-    | Int of int
+    | Int of int64
     | Bool of bool
     | Double of float
     | Char of char
