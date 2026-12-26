@@ -275,6 +275,17 @@ let cleanup (state : Select_arm.State.t) (int_tmp1 : Target.physical_reg)
             ~modify:(fun src1 src2 ->
               { i with uses = src1 :: src2 :: rest } @> go_tail tail)
             ~no_imms:(fun _ _ -> i @> go_tail tail)
+        (* lower msub with immediate operands *)
+        | {
+         Target.instr = "msub";
+         defs = _;
+         uses = src1 :: src2 :: src3 :: rest;
+         _;
+        } ->
+          move_immediates_to_temps src2 src3
+            ~modify:(fun src2 src3 ->
+              { i with uses = src1 :: src2 :: src3 :: rest } @> go_tail tail)
+            ~no_imms:(fun _ _ -> i @> go_tail tail)
         (* lower moves with two memory operands *)
         | {
          Target.instr = "mov" | "fmov";

@@ -36,7 +36,7 @@ rule token = parse
 | ":=" {ASSIGN}
 | '=' {EQUALS}
 | "<>" {NEQUALS}
-| "<<" {LSR}
+| "<<" {LSL}
 | ">>" {LSR}
 | ">>>" {ASR}
 | '<' {LT}

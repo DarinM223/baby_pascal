@@ -275,7 +275,9 @@ module Select = struct
     let rec translate_operand :
         Undag.Target.operand -> (Target.operand -> 'a) -> 'a = function
       | Undag.Target.Instr src -> select state src
-      | Undag.Target.Const i -> fun k -> k (Target.Imm i)
+      | Undag.Target.Const i ->
+        (* todo: load 64 bit integer immediates differently *)
+        fun k -> k (Target.Imm (Int64.to_int i))
       | Undag.Target.Reg (_, r) ->
         fun k ->
           begin try k (NameHashtbl.find mapping r)
@@ -395,9 +397,7 @@ module Select = struct
         let tmp2 = Reg (state.fresh_vreg Float src1_width) in
         instr "fdiv" ~defs:[ tmp1 ] ~uses:[ src1; src2 ]
         @> instr "frintz" ~defs:[ reuse_op tmp1 tmp2 ] ~uses:[ tmp1 ]
-        @> instr "fnmsub"
-             ~defs:[ reuse_op tmp2 dest ]
-             ~uses:[ tmp2; src2; src1 ]
+        @> instr "fmsub" ~defs:[ reuse_op tmp2 dest ] ~uses:[ tmp2; src2; src1 ]
         @> k dest
       | Int, Eq -> reuse_cond (instr_of_cond Eq)
       | Int, Neq -> reuse_cond (instr_of_cond Ne)

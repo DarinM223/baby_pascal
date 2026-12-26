@@ -304,7 +304,9 @@ module Select = struct
     let rec translate_operand :
         Undag.Target.operand -> (Target.operand -> 'a) -> 'a = function
       | Undag.Target.Instr src -> select state src
-      | Undag.Target.Const i -> fun k -> k (Target.Imm i)
+      | Undag.Target.Const i ->
+        (* todo: load 64 bit integer immediates differently *)
+        fun k -> k (Target.Imm (Int64.to_int i))
       | Undag.Target.Reg (_, r) ->
         fun k ->
           begin try k (NameHashtbl.find mapping r)
@@ -455,20 +457,22 @@ module Select = struct
            roundss xmm2, xmm2, 3 // xmm2 = trunc(x / y) (Mode 3 = truncate)
            mulss   xmm2, xmm1    // xmm2 = trunc(x / y) * y
            subss   xmm0, xmm2    // xmm0 = x - (trunc(x / y) * y) *)
+        let tmp0 = Reg (fresh_vreg Float src1_width) in
         let tmp1 = Reg (fresh_vreg Float src1_width) in
         let tmp2 = Reg (fresh_vreg Float src1_width) in
         let tmp3 = Reg (fresh_vreg Float src1_width) in
         let tmp4 = Reg (fresh_vreg Float src1_width) in
-        instr (float_width "movap" src1_width) ~defs:[ tmp1 ] ~uses:[ src1 ]
+        instr (float_width "movap" src1_width) ~defs:[ tmp0 ] ~uses:[ src1 ]
+        @> instr (float_width "movap" src1_width) ~defs:[ tmp1 ] ~uses:[ src1 ]
         @> reuse_instr tmp1 tmp2
              (instr (float_width "divs" src1_width) ~defs:[] ~uses:[ src2 ])
         @> instr
              (float_width "rounds" src1_width)
              ~defs:[ reuse_op tmp2 tmp3 ]
-             ~uses:[ tmp2; Imm 3 ]
+             ~uses:[ Imm 3; tmp2 ]
         @> reuse_instr tmp3 tmp4
              (instr (float_width "muls" src1_width) ~defs:[] ~uses:[ src2 ])
-        @> reuse_instr src1 dest
+        @> reuse_instr tmp0 dest
              (instr (float_width "subs" src1_width) ~defs:[] ~uses:[ tmp4 ])
         @> k dest
       | Int, And ->
