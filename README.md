@@ -81,5 +81,5 @@ AARCH=1 ./test.sh
 - [x] Add arrays to language
 - [x] Add structs to language
 - [x] Pass structs by value with System-V and AAPCS64 calling convention
-- [ ] Return structs by value with System-V and AAPCS64 calling convention
+- [x] Return structs by value with System-V and AAPCS64 calling convention
 - [ ] Autovectorization

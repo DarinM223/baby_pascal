@@ -1,5 +1,5 @@
-var printInteger : (int64): void;
-var printChar : (char): void;
+extern var printInteger : (int64): void;
+extern var printChar : (char): void;
 
 function bar(x : int64, y : int64) : int64;
 begin

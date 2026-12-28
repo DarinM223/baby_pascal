@@ -47,7 +47,7 @@ let compile_shared lower_isa program =
     if changed || changed' || state.changed then round (module Dom) args cfg
     else cfg
   in
-  let lower_cfg f (args : (Ast.typ * string) list) cfg =
+  let lower_cfg f (args : (Ast.typ * string) list) (ret : Ast.typ) cfg =
     let extra = Normalize.Cfg.precalculate_edges cfg in
     let module Extra = (val extra) in
     let module Dom = Dominator.Make (Normalize.Cfg) (Extra) in
@@ -81,16 +81,18 @@ let compile_shared lower_isa program =
     Format.printf "%s's cfg after undag:\n" f;
     Format.printf "===================================\n";
     Format.printf "%a\n" Undag.Writer.pp_graph cfg;
-    lower_isa ~f ~args ~cfg
+    lower_isa ~f ~args ~ret ~cfg
   in
   let lower_decl = function
     | Ast.Function (f, args, ret, body) ->
-      Ast.Function (f, args, ret, lower_cfg f (List.map CCPair.swap args) body)
+      Ast.Function
+        (f, args, ret, lower_cfg f (List.map CCPair.swap args) ret body)
     | Ast.Procedure (f, args, body) ->
-      Ast.Procedure (f, args, lower_cfg f (List.map CCPair.swap args) body)
+      Ast.Procedure
+        (f, args, lower_cfg f (List.map CCPair.swap args) Ast.TVoid body)
   in
   let decls = List.map lower_decl program.decls in
-  let main = lower_cfg "main" [] program.main in
+  let main = lower_cfg "main" [] TVoid program.main in
   { program with decls; main }
 
 let write_global out { Ast.id; typ; value } =
@@ -100,9 +102,29 @@ let write_global out { Ast.id; typ; value } =
     Format.fprintf out ".bss\n.lcomm %s, %d\n" id (Ast.sizeof typ)
   (* write in .data *)
   | Ast.Initialized (ConstDouble f) ->
-    Format.fprintf out ".data\n%s: .double %f\n" id f
+    let alignment = Ast.alignof typ in
+    let typ_str =
+      match typ with
+      | TDouble -> ".double"
+      | TSingle -> ".float"
+      | typ ->
+        failwith
+        @@ Format.asprintf "write_global: invalid type %a for constant double"
+             Ast.pp_typ typ
+    in
+    Format.fprintf out ".balign %d\n.data\n%s: %s %f\n" alignment id typ_str f
   | Ast.Initialized (ConstInt i) ->
-    Format.fprintf out ".data\n%s: .quad %d\n" id i
+    let typ_str =
+      match typ with
+      | TInteger64 -> ".quad"
+      | TInteger32 -> ".int"
+      | TInteger16 -> ".short"
+      | typ ->
+        failwith
+        @@ Format.asprintf "write_global: invalid type %a for constant integer"
+             Ast.pp_typ typ
+    in
+    Format.fprintf out ".data\n%s: %s %d\n" id typ_str i
   | Ast.Initialized (ConstString s) ->
     Format.fprintf out ".data\n%s: .asciz \"%s\"\n" id (String.escaped s)
   | Ast.Initialized (ConstArray _a) ->
@@ -114,9 +136,9 @@ let write_global out { Ast.id; typ; value } =
 
 module X86 = struct
   let compile program =
-    let lower_isa ~f ~args ~cfg =
+    let lower_isa ~f ~args ~ret ~cfg =
       let state = Select_x86.State.init () in
-      let args, cfg = Select_x86.codegen_function ~args state cfg in
+      let args, cfg = Select_x86.codegen_function ~args ~ret state cfg in
       Format.printf "===================================\n";
       Format.printf "%s's cfg after codegen:\n" f;
       Format.printf "===================================\n";
@@ -189,7 +211,7 @@ module X86 = struct
       let cfg = X86.SequentializeInt.sequentialize cfg in
       let cfg = X86.SequentializeFloat.sequentialize cfg in
       let cfg = Cleanup_x86.cleanup state X86.Regs.r10 X86.Regs.xmm10 cfg in
-      ((state.stack_offset, state.frame_pointer), cfg)
+      ((state.stack_size, state.frame_pointer), cfg)
     in
     compile_shared lower_isa program
 
@@ -210,9 +232,9 @@ end
 
 module Arm = struct
   let compile program =
-    let lower_isa ~f ~args ~cfg =
+    let lower_isa ~f ~args ~ret ~cfg =
       let state = Select_arm.State.init () in
-      let args, cfg = Select_arm.codegen_function ~args state cfg in
+      let args, cfg = Select_arm.codegen_function ~args ~ret state cfg in
       Format.printf "===================================\n";
       Format.printf "%s's cfg after codegen:\n" f;
       Format.printf "===================================\n";
@@ -291,7 +313,7 @@ module Arm = struct
       let cfg = Arm.SequentializeInt.sequentialize cfg in
       let cfg = Arm.SequentializeFloat.sequentialize cfg in
       let cfg = Arm.Regs.(Cleanup_arm.cleanup state x10 x11 d20 d21 cfg) in
-      ((state.stack_offset, state.frame_pointer), cfg)
+      ((state.stack_size, state.frame_pointer), cfg)
     in
     compile_shared lower_isa program
 

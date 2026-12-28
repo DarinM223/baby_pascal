@@ -1,4 +1,4 @@
-var printDouble : (double): void;
+extern var printDouble : (double): void;
 
 function factorial(n : double) : double;
 begin

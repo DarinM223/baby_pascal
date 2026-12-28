@@ -4,6 +4,7 @@ let test_example_1 () =
   let program =
     {|
 var hello : int64;
+extern var world : int64;
 
 // adds two numbers
 function add(a : int64, b : int64) : int64;
@@ -33,7 +34,10 @@ end
   let expected =
     {
       Ast.globals =
-        [ { id = "hello"; typ = Ast.TInteger64; value = Ast.External } ];
+        [
+          { id = "world"; typ = Ast.TInteger64; value = Ast.External };
+          { id = "hello"; typ = Ast.TInteger64; value = Ast.Uninitialized };
+        ];
       decls =
         [
           Ast.Procedure

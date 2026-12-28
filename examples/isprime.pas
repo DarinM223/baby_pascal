@@ -1,5 +1,5 @@
-var printInteger : (int64): void;
-var printChar : (char): void;
+extern var printInteger : (int64): void;
+extern var printChar : (char): void;
 
 function is_prime(n : int64) : int64;
 begin

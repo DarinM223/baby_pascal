@@ -118,6 +118,7 @@ module Target = struct
 
   let is_side_effectful = function
     | Call _ | Return _ | Alloca _ | Load _ | Store _ -> true
+    | Assign (lab, _) when Option.is_some (destruct_label lab) -> true
     | _ -> false
 end
 
@@ -169,16 +170,17 @@ let normalize (module Fresh : Fresh) (globals : Ast.global_def list)
     | Bool b -> k (Target.Const (if b then 1 else 0))
     | Double d ->
       (* emit global float constant, and return label to it *)
-      let id = Name.label (snd (fresh TDouble)) in
-      globals :=
-        { id; typ = TDouble; value = Initialized (ConstDouble d) } :: !globals;
-      k (Target.Label (TDouble, (-1, id), []))
+      let typ = fst exp in
+      let id = Name.label (snd (fresh typ)) in
+      globals := { id; typ; value = Initialized (ConstDouble d) } :: !globals;
+      k (Target.Label (typ, (-1, id), []))
     | String s ->
       (* emit global string constant, and return label to it *)
       let typ = Ast.TArray (TChar, 0, String.length s) in
       let id = Name.label (snd (fresh typ)) in
       globals := { id; typ; value = Initialized (ConstString s) } :: !globals;
       k (Target.Label (typ, (-1, id), []))
+    | Global v -> k (Target.Label (fst exp, (-1, v), []))
     | Var v -> k (Target.reg (fst exp) v)
     | Uop (uop, e) ->
       let* e = go_expr e in
@@ -215,7 +217,7 @@ let normalize (module Fresh : Fresh) (globals : Ast.global_def list)
         Cfg.instruction (Target.bop bop ~src1:e1 ~src2:e2 ~dest:tmp)
         @@ rest @@ zgraph
     | Call (f, es) ->
-      let f_typ = Ast.TFunction (List.map fst es, Some (fst exp)) in
+      let f_typ = Ast.TPointer (TFunction (List.map fst es, Some (fst exp))) in
       go_call ~typ:(fst exp) (Target.Label (f_typ, (-1, f), [])) es k
     | Deref e ->
       let* e = go_expr e in
@@ -251,7 +253,7 @@ let normalize (module Fresh : Fresh) (globals : Ast.global_def list)
       begin match index_of field fields with
       | Some index ->
         let* record = go_expr record in
-        let tmp = Target.Reg (fresh (TPointer (fst exp))) in
+        let tmp = Target.Reg (fresh (fst exp)) in
         let rest = k tmp in
         fun zgraph ->
           Cfg.instruction
@@ -352,7 +354,7 @@ let normalize (module Fresh : Fresh) (globals : Ast.global_def list)
         Cfg.label begin_label @@ branch_cond @@ Cfg.label t @@ body
         @@ Cfg.branch begin_label @@ zgraph
     | Call (f, es) ->
-      let f_typ = Ast.TFunction (List.map fst es, None) in
+      let f_typ = Ast.TPointer (TFunction (List.map fst es, None)) in
       go_call (Target.Label (f_typ, (-1, f), [])) es Fun.(const id)
     | Alloca (x, ty, size) ->
       Cfg.instruction (Target.Alloca (Target.reg (TPointer ty) x, size))

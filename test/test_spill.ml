@@ -187,9 +187,9 @@ let test_loops () =
   movq %36any, $4
   movq %35any, $3
   movq %34any, $2
-  movq 0(%rsp), %48any
+  movq ($STACK_SIZE - 8)(%rsp), %48any
   movq %33any, $1
-  movq 8(%rsp), %33any
+  movq ($STACK_SIZE - 16)(%rsp), %33any
   movq %32any, $0
   jmp label1(%41any)
 label1(local=false)(50any):
@@ -204,8 +204,8 @@ label2(local=false)(51any):
   addq %58any, %57any, %56any, %54any
   jmp label1(%58any)
 label3(local=false)(59any):
-  movq %71any, 8(%rsp)
-  movq %72any, 0(%rsp)
+  movq %71any, ($STACK_SIZE - 16)(%rsp)
+  movq %72any, ($STACK_SIZE - 8)(%rsp)
   jmp label4(%49any)
 label4(local=false)(60any):
   jl label6(%60any), label5(%60any), %43any, %42any
@@ -264,9 +264,9 @@ label6(local=false)(67any):
   movq %36any, $4
   movq %35any, $3
   movq %34any, $2
-  movq 0(%rsp), %48any
+  movq ($STACK_SIZE - 8)(%rsp), %48any
   movq %33any, $1
-  movq 8(%rsp), %33any
+  movq ($STACK_SIZE - 16)(%rsp), %33any
   movq %32any, $0
   jmp label1(%41any)
 label1(local=false)(50any):
@@ -281,8 +281,8 @@ label2(local=false)(51any):
   addq %58any, %57any, %56any, %54any
   jmp label1(%58any)
 label3(local=false)(59any):
-  movq %71any, 8(%rsp)
-  movq %72any, 0(%rsp)
+  movq %71any, ($STACK_SIZE - 16)(%rsp)
+  movq %72any, ($STACK_SIZE - 8)(%rsp)
   jmp label4(%49any)
 label4(local=false)(60any):
   jl label6(%60any), label5(%60any), %43any, %42any

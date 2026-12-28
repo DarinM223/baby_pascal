@@ -268,6 +268,7 @@ let constprop (block_args : OperandSet.t NameMap.t)
         | OverDefined -> Some OverDefined
         | NeverDefined -> None
         | Defined arg -> Some (Defined arg))
+    | Target.Assign (Label _, _) -> a
     | Target.Assign _ ->
       failwith "handle_instruction: assign destination not a name"
     | Target.Uop (Reg (_, res), uop, arg) ->

@@ -1,4 +1,4 @@
-var printInteger : (int64): void;
+extern var printInteger : (int64): void;
 
 function collatz_steps(n : int64) : int64;
 begin

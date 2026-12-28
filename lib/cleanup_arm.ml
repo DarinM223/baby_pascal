@@ -5,7 +5,7 @@ module RegSet = Set.Make (Arm.Target.Reg)
 module RegHashtbl = CCHashtbl.Make (Arm.Target.Reg)
 
 (** aligns stack offset to multiple of 16 if a function is called *)
-let align_stack_offset called_function offset =
+let align_to_16 called_function offset =
   if called_function && offset mod 16 <> 0 then offset + 8 else offset
 
 let ( @> ) i t = Cfg.Tail (Instruction i, t)
@@ -41,17 +41,18 @@ let cleanup (state : Select_arm.State.t) (int_tmp1 : Target.physical_reg)
     | MemAddr { base; index; _ } ->
       record_reg base;
       record_reg index
-    | Label (_, _, args) -> List.iter record_operand args
+    | Label { args; _ } -> List.iter record_operand args
     | _ -> ()
   in
   let reg_class_of_operand = function
     | Target.Imm _ -> Target.Int
     | Reg reg -> Target.Reg.reg_class reg
-    | Label (clz, _, _) -> clz
+    | Label { typ; _ } -> Select_arm.Select.reg_class_of_type typ
     | _ -> Int
   in
   let width_of_operand = function
     | Target.Reg reg -> Target.Reg.width reg
+    | Label { typ; _ } -> width_of_typ typ
     | _ -> 8
   in
   let tmp1 op =
@@ -75,7 +76,12 @@ let cleanup (state : Select_arm.State.t) (int_tmp1 : Target.physical_reg)
         let tmp = Target.Reg (tmp1 src) in
         Target.instr "ldr" ~defs:[ tmp ] ~uses:[ src ]
         @> Target.mov ~dest ~src:tmp @> t
-    | _ -> fun t -> Target.instr "ldr" ~defs:[ dest ] ~uses:[ src ] @> t
+    | _ ->
+      begin match src with
+      | Target.Label { typ = TArray _ | TRecord _; _ } ->
+        fun t -> Target.instr "adr" ~defs:[ dest ] ~uses:[ src ] @> t
+      | _ -> fun t -> Target.instr "ldr" ~defs:[ dest ] ~uses:[ src ] @> t
+      end
   in
   let store ~dest ~src =
     let move_to_tmp t =
@@ -89,6 +95,7 @@ let cleanup (state : Select_arm.State.t) (int_tmp1 : Target.physical_reg)
     | Target.Reg (Physical phys) when Target.equal_physical_reg phys Arm.Regs.sp
       ->
       move_to_tmp
+    | Target.Label { typ = TArray _ | TRecord _; _ } -> move_to_tmp
     | Target.MemAddr _ | Target.Label _ ->
       fun t ->
         let tmp = Target.Reg (tmp1 src) in
@@ -98,9 +105,7 @@ let cleanup (state : Select_arm.State.t) (int_tmp1 : Target.physical_reg)
     | _ -> fun t -> Target.instr "str" ~defs:[] ~uses:[ src; dest ] @> t
   in
   let restore tail =
-    let aligned_stack_offset =
-      align_stack_offset !called_function state.stack_offset
-    in
+    let aligned_stack_size = align_to_16 !called_function state.stack_size in
     let tail =
       Cfg.Tail
         ( Instruction
@@ -127,11 +132,11 @@ let cleanup (state : Select_arm.State.t) (int_tmp1 : Target.physical_reg)
           ( Instruction (Target.mov ~dest:(Reg (Physical Regs.sp)) ~src:(Reg fp)),
             tail )
       | None ->
-        if aligned_stack_offset > 0 then
+        if aligned_stack_size > 0 then
           Cfg.Tail
             ( Instruction
                 (Target.instr "add" ~defs:[ Reg (Physical Regs.sp) ]
-                   ~uses:[ Reg (Physical Regs.sp); Imm aligned_stack_offset ]),
+                   ~uses:[ Reg (Physical Regs.sp); Imm aligned_stack_size ]),
               tail )
         else tail
     in
@@ -140,9 +145,7 @@ let cleanup (state : Select_arm.State.t) (int_tmp1 : Target.physical_reg)
       used_callee_saves tail
   in
   let prelude head =
-    let aligned_stack_offset =
-      align_stack_offset !called_function state.stack_offset
-    in
+    let aligned_stack_size = align_to_16 !called_function state.stack_size in
     let head =
       Cfg.Head
         ( head,
@@ -172,12 +175,12 @@ let cleanup (state : Select_arm.State.t) (int_tmp1 : Target.physical_reg)
       | None -> head
     in
     let head =
-      if aligned_stack_offset > 0 then
+      if aligned_stack_size > 0 then
         Cfg.Head
           ( head,
             Instruction
               (Target.instr "sub" ~defs:[ Reg (Physical Regs.sp) ]
-                 ~uses:[ Reg (Physical Regs.sp); Imm aligned_stack_offset ]) )
+                 ~uses:[ Reg (Physical Regs.sp); Imm aligned_stack_size ]) )
       else head
     in
     RegHashtbl.fold
@@ -197,7 +200,7 @@ let cleanup (state : Select_arm.State.t) (int_tmp1 : Target.physical_reg)
   in
   (* convert jump arguments that are immediates to moves *)
   let lower_jump_label ls f = function
-    | Arm.Target.Label (clz, l', args)
+    | Arm.Target.Label ({ label = l'; args; _ } as label)
       when List.exists (fun l -> X86.Target.equal_label l' l) ls ->
       let phis =
         match Arm.Cfg.(firstt (fst (fst (focus (idd (Some l')) cfg)))) with
@@ -207,7 +210,7 @@ let cleanup (state : Select_arm.State.t) (int_tmp1 : Target.physical_reg)
       let tail =
         List.fold_left lower_immediate_jump f (List.combine args phis)
       in
-      (tail, Arm.Target.Label (clz, l', args))
+      (tail, Arm.Target.Label label)
     | op -> (f, op)
   in
   let go_block cfg block =
@@ -308,11 +311,11 @@ let cleanup (state : Select_arm.State.t) (int_tmp1 : Target.physical_reg)
           List.iter record_operand i.defs;
           let int_tmps = ref [ int_tmp1; int_tmp2 ] in
           let float_tmps = ref [ float_tmp1; float_tmp2 ] in
-          let take_tmps tmps =
+          let take_tmps ~width tmps =
             match !tmps with
             | tmp :: tmps' ->
               tmps := tmps';
-              Target.Reg (Physical tmp)
+              Target.Reg (Target.Reg.lower_to_width width (Physical tmp))
             | _ -> failwith "cleanup_arm: more than two memory operands as uses"
           in
           let head, i =
@@ -320,16 +323,18 @@ let cleanup (state : Select_arm.State.t) (int_tmp1 : Target.physical_reg)
               (fun head -> function
                 (* All memory operands as uses should be moved into temporaries *)
                 | (StackSlot _ | MemAddr _) as src ->
-                  let dest = take_tmps int_tmps in
+                  let width = width_of_operand src in
+                  let dest = take_tmps ~width int_tmps in
                   (append_tail head (load ~dest ~src (Last Exit)), dest)
                 (* All label operands as uses should be moved into temporaries
                    Instructions that expect a label operand like "bl" should
                    be handled separately *)
-                | Label (clz, _, _) as src ->
+                | Label _ as src ->
+                  let width = width_of_operand src in
                   let dest =
-                    match clz with
-                    | Int -> take_tmps int_tmps
-                    | Float -> take_tmps float_tmps
+                    match reg_class_of_operand src with
+                    | Int -> take_tmps ~width int_tmps
+                    | Float -> take_tmps ~width float_tmps
                   in
                   (append_tail head (load ~dest ~src (Last Exit)), dest)
                 | op -> (head, op))
@@ -340,15 +345,11 @@ let cleanup (state : Select_arm.State.t) (int_tmp1 : Target.physical_reg)
       (* lower cmp instructions into cmp + j* *)
       | Cfg.Last
           (CBranch
-             ( ({
-                  instr;
-                  uses = Label (Float, _, _) :: _ :: first_use :: uses;
-                  defs;
-                  _;
-                } as i),
+             ( ({ instr; uses = l :: _ :: first_use :: uses; defs; _ } as i),
                l1,
                l2 ))
-        when List.exists (fun (_, i) -> i = instr) Target.int_cond_mapping ->
+        when reg_class_of_operand l = Float
+             && List.exists (fun (_, i) -> i = instr) Target.int_cond_mapping ->
         List.iter record_operand (first_use :: uses);
         List.iter record_operand defs;
         let tail, _ =
@@ -358,7 +359,8 @@ let cleanup (state : Select_arm.State.t) (int_tmp1 : Target.physical_reg)
         tail
         @@ Target.mov ~dest:tmp ~src:first_use
         @> lower_cmp "fcmp" tmp uses
-        @@ Target.instr instr ~defs:[] ~uses:[ Label (Float, l1, []) ]
+        @@ Target.instr instr ~defs:[]
+             ~uses:[ Label { typ = TDouble; label = l1; args = [] } ]
         @> Cfg.Last (Branch (Target.goto l2 [], l2))
       | Cfg.Last
           (CBranch
@@ -375,7 +377,8 @@ let cleanup (state : Select_arm.State.t) (int_tmp1 : Target.physical_reg)
         tail
         @@ Target.mov ~dest:tmp ~src:first_use
         @> lower_cmp "cmp" tmp uses
-        @@ Target.instr instr ~defs:[] ~uses:[ Label (Int, l1, []) ]
+        @@ Target.instr instr ~defs:[]
+             ~uses:[ Label { typ = TInteger64; label = l1; args = [] } ]
         @> Cfg.Last (Branch (Target.goto l2 [], l2))
       | Cfg.Last (CBranch _) ->
         failwith "cleanup_arm: invalid conditional branch"
@@ -408,7 +411,7 @@ let%expect_test "Add with memory operands gets lowered into loads" =
             ~defs:[ Reg (Physical Arm.Regs.x0) ]
             ~uses:
               [
-                StackSlot { relative_to_base = true; offset = 10 };
+                StackSlot { relative_to_base = true; offset = (fun _ -> 10) };
                 MemAddr
                   {
                     base = Physical Arm.Regs.x1;
@@ -426,7 +429,7 @@ let%expect_test "Add with memory operands gets lowered into loads" =
   [%expect
     {|
     stp x29, x30, [sp, -16]!
-    ldr x10, [sp, 10]
+    ldr x10, [fp, 10]
     ldr x11, [x1, 8]
     add x0, x10, x11
     ldp x29, x30, [sp], #16

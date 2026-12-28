@@ -140,7 +140,7 @@ let test_figure_19_4 () =
         Assign (Var "result", Var "j");
       ]
   in
-  let _, ast = Check.(check_stmt M.empty M.empty ast) in
+  let _, ast = Check.(check_stmt M.empty M.empty M.empty ast) in
   let module Fresh = Normalize.Fresh () in
   let _, cfg = Normalize.normalize (module Fresh) [] ast in
   let extra = Normalize.Cfg.precalculate_edges cfg in
@@ -209,7 +209,7 @@ let test_pruned () =
         (fun m v -> Check.M.add v Ast.TInteger64 m)
         Check.M.empty [ "i"; "x"; "y"; "z" ]
     in
-    Check.(check_stmt venv M.empty ast)
+    Check.(check_stmt M.empty venv M.empty ast)
   in
   let module Fresh = Normalize.Fresh () in
   let _, cfg = Normalize.normalize (module Fresh) [] ast in

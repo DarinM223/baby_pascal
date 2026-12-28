@@ -214,7 +214,9 @@ let fibonacci =
                   (Target.Call
                      ( Target.Operand.Reg (TInteger64, name "tmp1"),
                        Target.Operand.Label
-                         (TFunction ([], Some TInteger64), (-1, "fibonacci"), []),
+                         ( TPointer (TFunction ([], Some TInteger64)),
+                           (-1, "fibonacci"),
+                           [] ),
                        [ Target.Operand.Reg (TInteger64, name "tmp0") ] )),
                 Cfg.Tail
                   ( Cfg.Instruction
@@ -228,7 +230,7 @@ let fibonacci =
                           (Target.Call
                              ( Target.Operand.Reg (TInteger64, name "tmp3"),
                                Target.Operand.Label
-                                 ( TFunction ([], Some TInteger64),
+                                 ( TPointer (TFunction ([], Some TInteger64)),
                                    (-1, "fibonacci"),
                                    [] ),
                                [ Target.Operand.Reg (TInteger64, name "tmp2") ]
