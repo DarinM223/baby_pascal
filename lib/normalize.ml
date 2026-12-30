@@ -117,8 +117,13 @@ module Target = struct
     |> List.fold_left RegSet.union RegSet.empty
 
   let is_side_effectful = function
-    | Call _ | Return _ | Alloca _ | Load _ | Store _ -> true
+    | Call _ | Return _ | Alloca _ | Store _ -> true
     | Assign (lab, _) when Option.is_some (destruct_label lab) -> true
+    | Assign
+        ( (Reg (typ1, _) | Label (typ1, _, _)),
+          (Reg (typ2, _) | Label (typ2, _, _)) )
+      when not (Ast.equal_typ typ1 typ2) ->
+      true
     | _ -> false
 end
 
@@ -154,6 +159,12 @@ module Fresh () : Fresh = struct
   let reset_labels () = l := 0
 end
 
+(** Raw array and record values don't exist in the backend, so convert them into
+    pointers *)
+let convert_type = function
+  | (Ast.TArray _ | Ast.TRecord _) as typ -> Ast.TPointer typ
+  | typ -> typ
+
 let normalize (module Fresh : Fresh) (globals : Ast.global_def list)
     (stmt : Ast.Typed.stmt) : Ast.global_def list * Cfg.graph =
   let open Fresh in
@@ -179,9 +190,9 @@ let normalize (module Fresh : Fresh) (globals : Ast.global_def list)
       let typ = Ast.TArray (TChar, 0, String.length s) in
       let id = Name.label (snd (fresh typ)) in
       globals := { id; typ; value = Initialized (ConstString s) } :: !globals;
-      k (Target.Label (typ, (-1, id), []))
-    | Global v -> k (Target.Label (fst exp, (-1, v), []))
-    | Var v -> k (Target.reg (fst exp) v)
+      k (Target.Label (TPointer typ, (-1, id), []))
+    | Global v -> k (Target.Label (convert_type (fst exp), (-1, v), []))
+    | Var v -> k (Target.reg (convert_type (fst exp)) v)
     | Uop (uop, e) ->
       let* e = go_expr e in
       let tmp = Target.Reg (fresh (fst exp)) in
@@ -190,7 +201,7 @@ let normalize (module Fresh : Fresh) (globals : Ast.global_def list)
         Cfg.instruction (Target.uop uop ~src:e ~dest:tmp) @@ rest @@ zgraph
     | Array (((elem_typ, _) as init_expr), size) ->
       let* init_expr = go_expr init_expr in
-      let array = Target.Reg (fresh (fst exp)) in
+      let array = Target.Reg (fresh (convert_type (fst exp))) in
       let initializers =
         List.fold_right
           (fun i f ->
@@ -221,17 +232,25 @@ let normalize (module Fresh : Fresh) (globals : Ast.global_def list)
       go_call ~typ:(fst exp) (Target.Label (f_typ, (-1, f), [])) es k
     | Deref e ->
       let* e = go_expr e in
-      let tmp = Target.Reg (fresh (fst exp)) in
-      let rest = k tmp in
-      fun zgraph -> Cfg.instruction (Target.Load (tmp, e)) @@ rest @@ zgraph
+      begin match fst exp with
+      | (TArray _ | TRecord _) as typ ->
+        let tmp = Target.Reg (fresh (TPointer typ)) in
+        let rest = k tmp in
+        fun zgraph ->
+          Cfg.instruction (Target.assign ~dest:tmp ~src:e) @@ rest @@ zgraph
+      | _ ->
+        let tmp = Target.Reg (fresh (fst exp)) in
+        let rest = k tmp in
+        fun zgraph -> Cfg.instruction (Target.Load (tmp, e)) @@ rest @@ zgraph
+      end
     | Addrof _ -> failwith "Addrof normalization not implemented yet"
     | ArrayIndex
-        ( (((Ast.TArray (_, min_bound, _) as array_typ), _) as array),
+        ( (((Ast.TArray (elem_typ, min_bound, _) as array_typ), _) as array),
           ((index_typ, _) as index) ) ->
       let* array = go_expr array in
       let* index = go_expr index in
       let tmp1 = Target.Reg (fresh index_typ) in
-      let tmp2 = Target.Reg (fresh (TPointer array_typ)) in
+      let tmp2 = Target.Reg (fresh (TPointer elem_typ)) in
       let rest = k tmp2 in
       fun zgraph ->
         Cfg.instruction
@@ -242,18 +261,18 @@ let normalize (module Fresh : Fresh) (globals : Ast.global_def list)
         @@ rest @@ zgraph
     | ArrayIndex _ -> failwith "Unknown type for array index"
     | RecordField (((TRecord fields, _) as record), field) ->
-      let index_of field =
+      let find_field field =
         let rec go idx = function
-          | (field', _) :: rest ->
-            if field = field' then Some idx else go (idx + 1) rest
+          | (field', typ) :: rest ->
+            if field = field' then Some (idx, typ) else go (idx + 1) rest
           | [] -> None
         in
         go 0
       in
-      begin match index_of field fields with
-      | Some index ->
+      begin match find_field field fields with
+      | Some (index, field_typ) ->
         let* record = go_expr record in
-        let tmp = Target.Reg (fresh (fst exp)) in
+        let tmp = Target.Reg (fresh (TPointer field_typ)) in
         let rest = k tmp in
         fun zgraph ->
           Cfg.instruction
@@ -269,6 +288,15 @@ let normalize (module Fresh : Fresh) (globals : Ast.global_def list)
       failwith
       @@ Format.asprintf "normalize: invalid record field %s on %a" field
            Ast.Typed.pp_expr record
+    | Cast (typ, expr) ->
+      let* src = go_expr expr in
+      let src =
+        match src with
+        | Target.Reg (_typ, r) -> Target.Reg (convert_type typ, r)
+        | Target.Label (_typ, l, args) -> Label (convert_type typ, l, args)
+        | Target.Const c -> Const c
+      in
+      k src
   and short_circuit t f = function
     | _, Ast.Typed.Bool b -> Cfg.branch (if b then t else f)
     | _, Uop (Ast.Not, e) -> short_circuit f t e
@@ -295,7 +323,7 @@ let normalize (module Fresh : Fresh) (globals : Ast.global_def list)
         go (e :: acc) es
       | [] ->
         let es = List.rev acc in
-        let tmp = Target.Reg (fresh typ) in
+        let tmp = Target.Reg (fresh (convert_type typ)) in
         let rest = k tmp in
         fun zgraph ->
           Cfg.instruction (Target.call ~dest:tmp f es) @@ rest @@ zgraph
@@ -303,13 +331,36 @@ let normalize (module Fresh : Fresh) (globals : Ast.global_def list)
     go [] es
   and go_stmt (next : Cfg.label Lazy.t) : Ast.Typed.stmt -> Cfg.nodes = function
     | Ast.Typed.Declare (x, typ) ->
-      let x = Target.reg typ x in
       begin match typ with
       | TRecord _ | TArray _ ->
+        let x = Target.reg (TPointer typ) x in
         Cfg.instruction (Target.Alloca (x, Ast.sizeof typ))
       | _ -> Fun.id
       end
-    | Ast.Typed.Assign ((_, Deref ptr), value) ->
+    | Assign (((Ast.TRecord fields, _) as dest), src) ->
+      let* dest = go_expr dest in
+      let* src = go_expr src in
+      List.fold_right
+        (fun (i, typ) k ->
+          fun zgraph ->
+           let load_ptr = Target.Reg (fresh (TPointer typ)) in
+           let store_ptr = Target.Reg (fresh (TPointer typ)) in
+           let value = Target.Reg (fresh typ) in
+           Cfg.instruction
+             (Target.GetElementPtr
+                (load_ptr, TRecord fields, src, [ (TInteger64, Target.Const i) ]))
+           @@ Cfg.instruction
+                (Target.GetElementPtr
+                   ( store_ptr,
+                     TRecord fields,
+                     dest,
+                     [ (TInteger64, Target.Const i) ] ))
+           @@ Cfg.instruction (Target.Load (value, load_ptr))
+           @@ Cfg.instruction (Target.Store (store_ptr, value))
+           @@ k zgraph)
+        (List.mapi (fun i (_, typ) -> (i, typ)) fields)
+        (fun zgraph -> zgraph)
+    | Assign ((_, Deref ptr), value) ->
       let* ptr = go_expr ptr in
       let* value = go_expr value in
       Cfg.instruction (Target.Store (ptr, value))
@@ -367,8 +418,6 @@ let set_return ret_typ fn_name (graph : Cfg.graph) : Cfg.graph =
   let zblock, rest = Cfg.focus_exit graph in
   match zblock with
   | head, Last Exit ->
-    Cfg.unfocus
-      ( ( head,
-          Last (Return (Target.return ~uses:[ Target.reg ret_typ fn_name ])) ),
-        rest )
+    let fn_name = Target.reg (convert_type ret_typ) fn_name in
+    Cfg.unfocus ((head, Last (Return (Target.return ~uses:[ fn_name ]))), rest)
   | _ -> graph

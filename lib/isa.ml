@@ -1,5 +1,7 @@
 module type Target = sig
   type reg_class [@@deriving show, eq]
+  val reg_class_of_type : Ast.typ -> reg_class
+
   type physical_reg [@@deriving show, eq]
   type reg_constr =
     | Any
@@ -11,8 +13,12 @@ module type Target = sig
     id : int;
     reg_class : reg_class;
     width : int;
-    mutable reg : reg;
-    mutable reg_constr : reg_constr;
+    (* NOTE: needs to be ref, not mutable because
+       you might want multiple instances of a virtual
+       register with different widths at different use sites,
+       but sharing the same constraints and colored register. *)
+    reg : reg ref;
+    reg_constr : reg_constr ref;
   }
   and reg =
     | Physical of physical_reg
@@ -114,7 +120,7 @@ module type Select = sig
   val entry :
     State.t ->
     Normalize.Target.reg list ->
-    Ast.typ ->
+    Normalize.Target.reg option ->
     State.Target.operand list * (G.tail -> G.tail)
 end
 
@@ -156,7 +162,7 @@ struct
     let tail = go_tail tail in
     (first, tail)
 
-  let codegen_function ?(args = []) ~(ret : Ast.typ) (state : Select.State.t)
+  let codegen_function ?(args = []) ~ret (state : Select.State.t)
       (graph : Undag.Cfg.graph) : Target.reg list * Cfg.graph =
     let srcs, build_tail = Select.entry state args ret in
     let reg_ops =
@@ -179,7 +185,7 @@ struct
       (reg_ops srcs, Cfg.unfocus ((First Entry, build_tail tail), graph))
     | _ -> (reg_ops srcs, Cfg.unfocus (zblock, graph))
 
-  let codegen_test_helper ?(args = []) ?(ret = Ast.TVoid) state cfg =
+  let codegen_test_helper ?(args = []) ?(ret = None) state cfg =
     let extra = Normalize.Cfg.precalculate_edges cfg in
     let module Extra = (val extra) in
     let module Dom = Dominator.Make (Normalize.Cfg) (Extra) in

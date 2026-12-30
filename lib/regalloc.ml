@@ -23,7 +23,7 @@ struct
     let use_factor = 1.
     let def_factor = 1.
     let neighbor_factor = 0.2
-    let aff_should_be_same = 0.5
+    let aff_should_be_same = 10_000.
     let aff_phi = 1.
   end
 
@@ -135,8 +135,8 @@ struct
     state.occupied <- copy_bits state.saved_occupied.(pos);
     for reg = 0 to Array.length state.reg_current_var - 1 do
       match state.reg_current_var.(reg) with
-      | Some vreg when not (Target.equal_reg vreg.reg state.regs.(reg)) ->
-        vreg.reg <- state.regs.(reg)
+      | Some vreg when not (Target.equal_reg !(vreg.reg) state.regs.(reg)) ->
+        vreg.reg := state.regs.(reg)
       | _ -> ()
     done
 
@@ -163,9 +163,9 @@ struct
       var head : int * float * G.head =
     (* give preference bonus to ReuseOperand contraints *)
     begin match var with
-    | Target.Virtual { reg_constr = ReuseOperand r; _ } ->
+    | Target.Virtual { reg_constr = { contents = ReuseOperand r }; _ } ->
       let weight = state.block_execution_frequency uid in
-      let reg_index = find_reg_index state.regs r.reg in
+      let reg_index = find_reg_index state.regs !(r.reg) in
       state.preferences.(Target.index var).(reg_index) <-
         state.preferences.(Target.index var).(reg_index)
         +. (weight *. Weights.aff_should_be_same)
@@ -226,7 +226,7 @@ struct
                   m "Adding move from %a to %a" Target.pp_reg state.regs.(reg)
                     Target.pp_reg state.regs.(oreg));
               (* modify occupied, reg_current_var and reg_current_pref for optimistic move *)
-              ovar.reg <- state.regs.(oreg);
+              ovar.reg := state.regs.(oreg);
               CCBV.set state.occupied oreg;
               CCBV.reset state.occupied reg;
               state.reg_current_var.(oreg) <- Some ovar;
@@ -254,11 +254,11 @@ struct
 
   let swap_regs state src dest =
     begin match state.reg_current_var.(src) with
-    | Some src_vreg -> src_vreg.reg <- state.regs.(dest)
+    | Some src_vreg -> src_vreg.reg := state.regs.(dest)
     | _ -> ()
     end;
     begin match state.reg_current_var.(dest) with
-    | Some dest_vreg -> dest_vreg.reg <- state.regs.(src)
+    | Some dest_vreg -> dest_vreg.reg := state.regs.(src)
     | _ -> ()
     end;
     let tmp = CCBV.get state.occupied src in
@@ -298,7 +298,7 @@ struct
       if old_reg = !r || num_used.(!r) > 0 then incr r
       else begin
         begin match state.reg_current_var.(old_reg) with
-        | Some vreg -> vreg.reg <- state.regs.(!r)
+        | Some vreg -> vreg.reg := state.regs.(!r)
         | _ -> ()
         end;
         (* copy source to destination (copy not move) *)
@@ -422,14 +422,14 @@ struct
     let need_reassignment = ref false in
     let remove_constrained_use_live_throughs = function
       | (Target.Virtual a' as a), _ when dies state uid a instr_num ->
-        let reg = find_reg_index state.regs a'.reg in
+        let reg = find_reg_index state.regs !(a'.reg) in
         Logs.debug (fun m ->
             m "Removing %a from live throughs\n" Target.pp_reg state.regs.(reg));
         CCBV.reset live_through_regs reg
       | _ -> ()
     in
     let mark_constrained_def_regs f = function
-      | ( Target.Virtual { reg_constr = UsePhysical phys; _ }
+      | ( Target.Virtual { reg_constr = { contents = UsePhysical phys }; _ }
         | Target.Physical phys ) as r ->
         begin try
           let reg_index = find_reg_index state.regs (Physical phys) in
@@ -506,8 +506,9 @@ struct
        not to any other register *)
     let remove_constrained_use_edges = function
       | ( Target.Virtual { reg; _ },
-          Target.Virtual { reg_constr = UsePhysical phys; _ } ) ->
-        let curr_reg = find_reg_index state.regs reg in
+          Target.Virtual { reg_constr = { contents = UsePhysical phys }; _ } )
+        ->
+        let curr_reg = find_reg_index state.regs !reg in
         let constraint_reg = find_reg_index state.regs (Physical phys) in
         if not (CCBV.get live_through_regs curr_reg) then
           for r = 0 to num_regs - 1 do
@@ -595,8 +596,11 @@ struct
       List.fold_right
         (fun (arg, phi) args ->
           match (Target.destruct_reg arg, phi) with
-          | ( Some (Virtual { reg = arg_reg; _ } | (Physical _ as arg_reg)),
-              (Virtual { reg = Physical phi_reg; _ } | Physical phi_reg) )
+          | ( Some
+                ( Virtual { reg = { contents = arg_reg }; _ }
+                | (Physical _ as arg_reg) ),
+              ( Virtual { reg = { contents = Physical phi_reg }; _ }
+              | Physical phi_reg ) )
             when Requirements.(matches arg_reg && matches (Physical phi_reg)) ->
             let arg_reg_idx = find_reg_index state.regs arg_reg in
             let phi_reg_idx = find_reg_index state.regs (Physical phi_reg) in
@@ -606,17 +610,11 @@ struct
                     state.regs.(arg_reg_idx) Target.pp_reg
                     state.regs.(phi_reg_idx));
               permutations.(phi_reg_idx) <- arg_reg_idx;
-              (* if phi is occupied, swap it with arg_reg *)
-              (* todo: check if correct *)
-              if CCBV.get state.occupied phi_reg_idx then begin
-                permutations.(arg_reg_idx) <- phi_reg_idx
-              end;
               Target.reg (Physical phi_reg) :: args
             end
             else arg :: args
           | _ -> arg :: args)
-        (Utils.combine_drop args phis)
-        []
+        (List.combine args phis) []
     in
     let last =
       match last with
@@ -647,26 +645,26 @@ struct
       | reg when not (Requirements.matches reg) -> reg
       | Target.Virtual vreg when dies state uid (Virtual vreg) instr_num ->
         Logs.debug (fun m ->
-            m "Killing dead register %a for %a\n" Target.pp_reg vreg.Target.reg
-              Target.pp_reg (Virtual vreg));
-        let reg = find_reg_index state.regs vreg.reg in
+            m "Killing dead register %a for %a\n" Target.pp_reg
+              !(vreg.Target.reg) Target.pp_reg (Virtual vreg));
+        let reg = find_reg_index state.regs !(vreg.reg) in
         CCBV.set don't_use_for_optimistic_moves reg;
         state.reg_current_var.(reg) <- None;
         state.reg_current_pref.(reg) <- 0.;
         CCBV.reset state.occupied reg;
-        vreg.reg
+        Target.Reg.lower_to_width vreg.width !(vreg.reg)
       | Target.Virtual vreg as reg ->
         Logs.debug (fun m ->
             m "Setting existing colored register %a as %a\n" Target.pp_reg reg
-              Target.pp_reg vreg.reg);
-        vreg.reg
+              Target.pp_reg !(vreg.reg));
+        Target.Reg.lower_to_width vreg.width !(vreg.reg)
       | reg -> reg
     in
     let instr = Target.map_reg_uses go_use instr in
     (* Assign registers for definitions *)
     let go_def head = function
       | reg when not (Requirements.matches reg) -> (head, reg)
-      | Target.Virtual r' as r when Target.equal_reg r'.reg r ->
+      | Target.Virtual r' as r when Target.equal_reg !(r'.reg) r ->
         let reg, pref, head =
           get_register ~don't_use_for_optimistic_moves state uid r head
         in
@@ -674,7 +672,7 @@ struct
         Logs.debug (fun m ->
             m "Attempting to set register for %a to %a\n" Target.pp_reg
               (Virtual r') Target.pp_reg lowered);
-        r'.reg <- lowered;
+        r'.reg := lowered;
         Logs.debug (fun m ->
             match state.liveness.dies uid r with
             | Some dies -> m "Register dies at %d\n" dies
@@ -687,8 +685,8 @@ struct
           state.reg_current_var.(reg) <- Some r';
           state.reg_current_pref.(reg) <- pref
         end;
-        (head, r'.reg)
-      | Target.Virtual r' -> (head, r'.reg)
+        (head, !(r'.reg))
+      | Target.Virtual r' -> (head, !(r'.reg))
       | reg -> (head, reg)
     in
     let head, instr = Target.fold_reg_defs go_def head instr in
@@ -710,8 +708,8 @@ struct
           List.fold_left_map
             (fun head -> function
               | Target.Virtual phi' as phi
-                when Requirements.matches phi && Target.equal_reg phi'.reg phi
-                ->
+                when Requirements.matches phi
+                     && Target.equal_reg !(phi'.reg) phi ->
                 let reg, pref, head =
                   get_register ~don't_use_for_optimistic_moves state uid phi
                     head
@@ -722,11 +720,11 @@ struct
                 Logs.debug (fun m ->
                     m "Setting register for %a to %a\n" Target.pp_reg
                       (Virtual phi') Target.pp_reg lowered);
-                phi'.reg <- lowered;
+                phi'.reg := lowered;
                 state.reg_current_var.(reg) <- Some phi';
                 state.reg_current_pref.(reg) <- pref;
                 CCBV.set state.occupied reg;
-                (head, phi'.reg)
+                (head, !(phi'.reg))
               | r -> (head, r))
             (First first) info.args
         in
@@ -786,13 +784,15 @@ struct
     let preferences = state.preferences in
     let rec handle_operand ?(def = false) uid live = function
       | reg when not (Requirements.matches reg) -> ()
-      | Target.Virtual { id; reg_constr = ReuseOperand reg; _ } when def ->
+      | Target.Virtual { id; reg_constr = { contents = ReuseOperand reg }; _ }
+        when def ->
         (* add preferences to use variable when there is a reuse operand def *)
         let op = reg.id in
         for i = 0 to Array.length preferences.(op) - 1 do
           preferences.(op).(i) <- preferences.(op).(i) +. preferences.(id).(i)
         done
-      | Target.Virtual { id; reg_constr = UsePhysical phys; _ } ->
+      | Target.Virtual { id; reg_constr = { contents = UsePhysical phys }; _ }
+        ->
         begin try
           let reg = find_reg_index state.regs (Target.Physical phys) in
           let weight = state.block_execution_frequency uid in
@@ -816,7 +816,8 @@ struct
     let handle_pcopy = function
       | r1, r2 when not Requirements.(matches r1 && matches r2) -> ()
       | ( Target.Virtual { id = src; _ },
-          Target.Virtual { id = dest; reg_constr = UsePhysical _; _ } ) ->
+          Target.Virtual
+            { id = dest; reg_constr = { contents = UsePhysical _ }; _ } ) ->
         (* add preferences to use variable when there is a pcopy to a constrained def *)
         for i = 0 to Array.length preferences.(src) - 1 do
           preferences.(src).(i) <-
@@ -961,7 +962,7 @@ struct
     | Return instr -> liveness_transfer instr
     end;
     let handle_reuse_operand_def = function
-      | Target.Virtual { id; reg_constr = ReuseOperand op; _ } ->
+      | Target.Virtual { id; reg_constr = { contents = ReuseOperand op }; _ } ->
         let interferes = ref false in
         let exception Break in
         (* if any current live variables has the same set representative as the reused operand then it interferes *)
@@ -1044,7 +1045,7 @@ struct
   let create_phi state cfg pos v =
     let rec get_reg v' =
       match v' with
-      | Target.Virtual { reg; _ } when not (Target.equal_reg reg v') -> reg
+      | Target.Virtual { reg; _ } when not (Target.equal_reg !reg v') -> !reg
       | Target.Physical _ -> v'
       | _ ->
         if not (Target.equal_reg v v') then begin
@@ -1122,7 +1123,7 @@ struct
             RegSet.fold
               (function
                 | Target.Virtual r' as r
-                  when Requirements.matches r && Target.equal_reg r'.reg r ->
+                  when Requirements.matches r && Target.equal_reg !(r'.reg) r ->
                   fun head ->
                     let reg, pref, head =
                       get_register state G.entry_uid r head
@@ -1130,7 +1131,7 @@ struct
                     let lowered =
                       Target.Reg.(lower_to_width (width r)) state.regs.(reg)
                     in
-                    r'.reg <- lowered;
+                    r'.reg := lowered;
                     state.reg_current_var.(reg) <- Some r';
                     state.reg_current_pref.(reg) <- pref;
                     CCBV.set state.occupied reg;
@@ -1196,6 +1197,18 @@ struct
       let zblock, cfg = G.focus uid cfg in
       let block = color_block state (G.zip zblock) in
       let cfg = G.(unfocus (unzip block, cfg)) in
+      (* drop registers that don't hold a value live at block exit *)
+      let live_out = state.liveness.live_out uid in
+      for r = 0 to Array.length state.regs - 1 do
+        match state.reg_current_var.(r) with
+        | Some v
+          when CCBV.get state.occupied r
+               && not (Target.RegSet.mem (Target.Virtual v) live_out) ->
+          CCBV.reset state.occupied r;
+          state.reg_current_var.(r) <- None;
+          state.reg_current_pref.(r) <- 0.
+        | _ -> ()
+      done;
       after_color_block state cfg pos
     in
     let blockorder = blockorder state in
@@ -1425,11 +1438,13 @@ let%expect_test "Fibonacci register allocation" =
       movq %37any, %33any
       subq %36(reuse=%37), %37any, $1
       pcopy [(%38(%rdi), %36(reuse=%37))]
+      pcopy []
       call %39(%rax), %40(%rcx), %41(%rdx), %42(%rsi), %43(%rdi), %44(%r8), %45(%r9), %46(%r10), %47(%r11), %48f(%xmm0), %49f(%xmm1), %50f(%xmm2), %51f(%xmm3), %52f(%xmm4), %53f(%xmm5), %54f(%xmm6), %55f(%xmm7), %56f(%xmm8), %57f(%xmm9), %58f(%xmm10), %59f(%xmm11), %60f(%xmm12), %61f(%xmm13), %62f(%xmm14), %63f(%xmm15), %38(%rdi), fibonacci
       movq %35any, %39(%rax)
       movq %66any, %33any
       subq %65(reuse=%66), %66any, $2
       pcopy [(%67(%rdi), %65(reuse=%66))]
+      pcopy []
       call %68(%rax), %69(%rcx), %70(%rdx), %71(%rsi), %72(%rdi), %73(%r8), %74(%r9), %75(%r10), %76(%r11), %77f(%xmm0), %78f(%xmm1), %79f(%xmm2), %80f(%xmm3), %81f(%xmm4), %82f(%xmm5), %83f(%xmm6), %84f(%xmm7), %85f(%xmm8), %86f(%xmm9), %87f(%xmm10), %88f(%xmm11), %89f(%xmm12), %90f(%xmm13), %91f(%xmm14), %92f(%xmm15), %67(%rdi), fibonacci
       movq %64any, %68(%rax)
       movq %95any, %35any
@@ -1551,8 +1566,8 @@ let%expect_test "Fibonacci register allocation" =
           id = 8;
           reg_class = Int;
           width = 8;
-          reg;
-          reg_constr = UsePhysical X86.Regs.rcx;
+          reg = ref reg;
+          reg_constr = ref (X86.Target.UsePhysical X86.Regs.rcx);
         }
     in
     let label = X86.Cfg.(block_label (zip (fst (X86.Cfg.focus 3 cfg)))) in
@@ -1581,11 +1596,13 @@ let%expect_test "Fibonacci register allocation" =
       movq %rdi, %rbx
       subq %rdi, %rdi, $1
       pcopy [(%rdi, %rdi)]
+      pcopy []
       call %rax, %rcx, %rdx, %rsi, %rdi, %r8, %r9, %r10, %r11, %48f(%xmm0), %49f(%xmm1), %50f(%xmm2), %51f(%xmm3), %52f(%xmm4), %53f(%xmm5), %54f(%xmm6), %55f(%xmm7), %56f(%xmm8), %57f(%xmm9), %58f(%xmm10), %59f(%xmm11), %60f(%xmm12), %61f(%xmm13), %62f(%xmm14), %63f(%xmm15), %rdi, fibonacci
       movq %r13, %rax
       movq %rdi, %rbx
       subq %rdi, %rdi, $2
       pcopy [(%rdi, %rdi)]
+      pcopy []
       call %rax, %rcx, %rdx, %rsi, %rdi, %r8, %r9, %r10, %r11, %77f(%xmm0), %78f(%xmm1), %79f(%xmm2), %80f(%xmm3), %81f(%xmm4), %82f(%xmm5), %83f(%xmm6), %84f(%xmm7), %85f(%xmm8), %86f(%xmm9), %87f(%xmm10), %88f(%xmm11), %89f(%xmm12), %90f(%xmm13), %91f(%xmm14), %92f(%xmm15), %rdi, fibonacci
       movq %rax, %rax
       movq %rbx, %r13

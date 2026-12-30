@@ -26,16 +26,15 @@ open struct
       | 2 -> 1
       | 4 -> 2
       | 8 -> 3
-      | _ -> invalid_arg "lower_to_width: unsupported width"
+      | _ ->
+        invalid_arg
+        @@ Format.sprintf "lower_to_width: unsupported width %d for reg %s"
+             width reg
     in
     match List.assoc_opt reg int_registers with
     | Some aliases -> List.nth aliases width_index
     | _ -> reg
 end
-
-let width_of_typ = function
-  | Ast.TArray _ | TRecord _ -> 8
-  | typ -> Ast.sizeof typ
 
 module Target = struct
   type label = Normalize.Target.label [@@deriving show, eq]
@@ -43,6 +42,9 @@ module Target = struct
     | Int
     | Float
   [@@deriving eq]
+  let reg_class_of_type = function
+    | Ast.TDouble | TSingle -> Float
+    | _ -> Int
   let pp_reg_class fmt = function
     | Int -> Format.fprintf fmt ""
     | Float -> Format.fprintf fmt "f"
@@ -61,8 +63,8 @@ module Target = struct
     id : int;
     reg_class : reg_class;
     width : int;
-    mutable reg : reg;
-    mutable reg_constr : reg_constr;
+    reg : reg ref;
+    reg_constr : reg_constr ref;
   }
   and reg =
     | Physical of physical_reg
@@ -80,11 +82,11 @@ module Target = struct
   and pp_reg fmt = function
     | Physical (_, _, _, s) -> Format.fprintf fmt "%s" s
     | Virtual v ->
-      begin match v.reg with
+      begin match !(v.reg) with
       | Physical _ as r -> Format.fprintf fmt "%a(%d)" pp_reg r v.id
       | _ ->
         Format.fprintf fmt "%d%a%a" v.id pp_reg_class v.reg_class pp_reg_constr
-          v.reg_constr
+          !(v.reg_constr)
       end
     | Tombstone -> ()
   let show_reg_constr = Format.asprintf "%a" pp_reg_constr
@@ -186,7 +188,7 @@ module Target = struct
     | (Imm _ | StackSlot _) as op -> op
   let to_colored =
     let to_colored_reg = function
-      | Virtual { reg; _ } -> reg
+      | Virtual { reg; _ } -> !reg
       | reg -> reg
     in
     subst_reg_operand to_colored_reg
@@ -205,7 +207,7 @@ module Target = struct
     let compare r1 r2 = Int.compare (index r1) (index r2)
     let hash r = CCInt.hash (index r)
     let reg = function
-      | Virtual v -> v.reg
+      | Virtual v -> !(v.reg)
       | r -> r
     let reg_class = function
       | Virtual v -> v.reg_class
@@ -226,6 +228,7 @@ module Target = struct
   end
   module RegSet = CCSet.Make (Reg)
   module RegMap = CCMap.Make (Reg)
+  module RegHashtbl = CCHashtbl.Make (Reg)
   let is_tombstone = function
     | Reg Tombstone -> true
     | _ -> false
@@ -320,14 +323,14 @@ module Target = struct
         failwith "constrained: physical registers conflict"
       else Physical p
     | Virtual v ->
-      v.reg_constr <- UsePhysical physical_reg;
+      v.reg_constr := UsePhysical physical_reg;
       Virtual v
     | Tombstone -> failwith "constrained: got tombstone"
   let reuse reg = function
     | Physical _ -> failwith "reuse: expected virtual register"
     | Virtual v ->
       begin match reg with
-      | Virtual vreg -> v.reg_constr <- ReuseOperand vreg
+      | Virtual vreg -> v.reg_constr := ReuseOperand vreg
       | _ -> ()
       end;
       Virtual v
@@ -366,6 +369,7 @@ module Target = struct
       List.exists
         (function
           | Reg reg when Reg.reg_class reg = Float -> true
+          | Label { typ; _ } when reg_class_of_type typ = Float -> true
           | _ -> false)
         args
     in
@@ -420,6 +424,11 @@ module Target = struct
                pp_operand dest pp_operand src
         end
     in
+    let src =
+      match src with
+      | Reg reg -> Reg (Reg.lower_to_width width reg)
+      | op -> op
+    in
     instr instr_name ~defs:[ dest ] ~uses:[ src ]
 
   let mov ~dest ~src =
@@ -438,7 +447,7 @@ module Target = struct
       | Some reg -> Some (Reg.width reg)
       | None ->
         begin match destruct_label op with
-        | Some (typ, _, _) -> Some (width_of_typ typ)
+        | Some (typ, _, _) -> Some (Ast.sizeof typ)
         | None -> None
         end
     in
@@ -449,7 +458,7 @@ module Target = struct
       | None, None -> 8
     in
     match destruct_label src with
-    | Some ((Ast.TArray _ | TRecord _), _, _) ->
+    | Some (Ast.TPointer (TArray _ | TRecord _), _, _) ->
       instr "leaq" ~defs:[ dest ] ~uses:[ src ]
     | _ ->
       begin match (reg_class_of dest, reg_class_of src) with
@@ -599,12 +608,13 @@ module Writer = struct
   let rec pp_reg fmt = function
     | Target.Physical (_, _, _, s) -> Format.fprintf fmt "%s" s
     | Virtual v ->
-      begin match v.reg with
+      begin match !(v.reg) with
       | Physical _ as r -> Format.fprintf fmt "%a" pp_reg r
       | _ ->
         failwith
         @@ Format.asprintf "Uncolored virtual register %d%a%a" v.id
-             Target.pp_reg_class v.reg_class Target.pp_reg_constr v.reg_constr
+             Target.pp_reg_class v.reg_class Target.pp_reg_constr
+             !(v.reg_constr)
       end
     | Tombstone -> ()
   let pp_operand (stack_size, frame_pointer) fmt = function

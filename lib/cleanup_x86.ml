@@ -6,11 +6,9 @@ module RegHashtbl = CCHashtbl.Make (X86.Target.Reg)
 
 (** aligns stack offset to multiple of 16 if a function is called *)
 let align_to_16 called_function offset =
-  (* (n + 15) & ~15 to round up to the next multiple of 16,
-     the stack is already misaligned by 8,
-     returns the new offset (still not counting the 8 bytes pushed at the start) *)
+  (* (n + 15) & ~15 to round up to the next multiple of 16 *)
   if called_function then begin
-    let offset' = ((offset + 8 + 15) land lnot 15) - 8 in
+    let offset' = (offset + 15) land lnot 15 in
     Logs.debug (fun m ->
         m "aligning stack initial offset: %d final offset: %d\n" offset offset');
     offset'
@@ -39,8 +37,23 @@ let cleanup (state : Select_x86.State.t) (tmp_int : Target.physical_reg)
     | Label { args; _ } -> List.iter record_operand args
     | _ -> ()
   in
+  let aligned_stack_size =
+    lazy begin
+      let aligned =
+        match state.frame_pointer with
+        | Some _ ->
+          (* In the frame pointer case, rbp is pushed, so stack is aligned to 16 *)
+          align_to_16 !called_function state.stack_size
+        | None ->
+          (* the stack is already misaligned by 8 *)
+          align_to_16 !called_function (state.stack_size + 8) - 8
+      in
+      state.stack_size <- aligned;
+      aligned
+    end
+  in
   let restore tail =
-    let aligned_stack_size = align_to_16 !called_function state.stack_size in
+    let aligned_stack_size = Lazy.force aligned_stack_size in
     let tail =
       match state.frame_pointer with
       | Some fp ->
@@ -66,7 +79,7 @@ let cleanup (state : Select_x86.State.t) (tmp_int : Target.physical_reg)
       used_callee_saves tail
   in
   let prelude head =
-    let aligned_stack_size = align_to_16 !called_function state.stack_size in
+    let aligned_stack_size = Lazy.force aligned_stack_size in
     let head =
       match state.frame_pointer with
       | Some fp ->
@@ -113,7 +126,7 @@ let cleanup (state : Select_x86.State.t) (tmp_int : Target.physical_reg)
         | Label (_, info) -> info.args
       in
       let tail =
-        List.fold_left lower_immediate_jump f (Utils.combine_drop args phis)
+        List.fold_left lower_immediate_jump f (List.combine args phis)
       in
       (tail, X86.Target.Label label)
     | op -> (f, op)
@@ -121,12 +134,12 @@ let cleanup (state : Select_x86.State.t) (tmp_int : Target.physical_reg)
   let reg_class_of_operand = function
     | Target.Imm _ -> Target.Int
     | Reg reg -> Target.Reg.reg_class reg
-    | Label { typ; _ } -> Select_x86.Select.reg_class_of_type typ
+    | Label { typ; _ } -> Target.reg_class_of_type typ
     | _ -> Int
   in
   let width_of_operand = function
     | Target.Reg reg -> Target.Reg.width reg
-    | Target.Label { typ; _ } -> width_of_typ typ
+    | Target.Label { typ; _ } -> Ast.sizeof typ
     | _ -> 8
   in
   let tmp op =
@@ -199,10 +212,11 @@ let cleanup (state : Select_x86.State.t) (tmp_int : Target.physical_reg)
         @> Cfg.Last (Branch (Target.goto l2 [], l2))
       | Cfg.Last
           (CBranch
-             ( ({ instr; uses = _ :: _ :: first_use :: uses; defs; _ } as i),
+             ( ({ instr; uses = l :: _ :: first_use :: uses; defs; _ } as i),
                l1,
                l2 ))
-        when List.exists (fun (_, i) -> i = instr) Target.int_cond_mapping ->
+        when reg_class_of_operand l = Int
+             && List.exists (fun (_, i) -> i = instr) Target.int_cond_mapping ->
         List.iter record_operand (first_use :: uses);
         List.iter record_operand defs;
         let tail, _ = Target.fold_uses (lower_jump_label [ l1; l2 ]) Fun.id i in

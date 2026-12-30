@@ -1,5 +1,6 @@
 module IntHashtbl = Utils.IntHashtbl
 module IntMap = Utils.IntMap
+module IntSet = Utils.IntSet
 
 module NextUseDistances = struct
   module type S = sig
@@ -33,6 +34,83 @@ module NextUseDistances = struct
         | Last _ -> acc
       in
       go 1 tail
+    let union_min = IntMap.union (fun _ v1 v2 -> Some (min v1 v2))
+    let merge_per_instruction a b =
+      Array.init
+        (max (Array.length a) (Array.length b))
+        (fun i ->
+          union_min
+            (if i < Array.length a then a.(i) else IntMap.empty)
+            (if i < Array.length b then b.(i) else IntMap.empty))
+    let equal_per_instruction a b =
+      Array.length a = Array.length b
+      && Array.for_all2 (fun x y -> IntMap.equal Int.equal x y) a b
+
+    let calc_block_defs graph =
+      let defs_by_block = Array.make Loop.Dom.size IntSet.empty in
+      let add_def r acc = IntSet.add (Target.index r) acc in
+      let block_defs (first, tail) =
+        let acc =
+          match first with
+          | G.Entry -> IntSet.empty
+          | G.Label (_, info) ->
+            List.fold_left (fun acc r -> add_def r acc) IntSet.empty info.args
+        in
+        let rec instr_defs acc = function
+          | G.Last last ->
+            let instr =
+              match last with
+              | G.Branch (i, _) | G.CBranch (i, _, _) | G.Return i -> Some i
+              | G.Exit -> None
+            in
+            begin match instr with
+            | None -> acc
+            | Some i -> Target.RegSet.fold add_def (Target.defs i) acc
+            end
+          | G.Tail (G.Instruction i, tail) ->
+            instr_defs (Target.RegSet.fold add_def (Target.defs i) acc) tail
+        in
+        instr_defs acc tail
+      in
+      G.Blocks.iter
+        (fun uid block ->
+          defs_by_block.(Loop.Dom.position_of_uid uid) <- block_defs block)
+        graph;
+      fun pos -> defs_by_block.(pos)
+
+    let loop_defs defs_by_block =
+      let loop_positions_cache = IntHashtbl.create Utils.hashtbl_size in
+      let rec loop_positions header =
+        match IntHashtbl.find_opt loop_positions_cache header with
+        | Some positions -> positions
+        | None ->
+          let add_pos node acc =
+            let acc =
+              if Loop.PositionSet.mem node Loop.loop_headers then
+                Loop.PositionSet.union (loop_positions node) acc
+              else acc
+            in
+            Loop.PositionSet.add node acc
+          in
+          let positions =
+            Loop.PositionSet.fold add_pos Loop.loop_nodes.(header)
+              (Loop.PositionSet.singleton header)
+          in
+          IntHashtbl.replace loop_positions_cache header positions;
+          positions
+      in
+      let loop_defs_cache = IntHashtbl.create Utils.hashtbl_size in
+      fun header ->
+        match IntHashtbl.find_opt loop_defs_cache header with
+        | Some defs -> defs
+        | None ->
+          let defs =
+            Loop.PositionSet.fold
+              (fun pos acc -> IntSet.union (defs_by_block pos) acc)
+              (loop_positions header) IntSet.empty
+          in
+          IntHashtbl.replace loop_defs_cache header defs;
+          defs
 
     type state = {
       distances : int IntMap.t;
@@ -57,16 +135,17 @@ module NextUseDistances = struct
           (fun a b ->
             {
               a with
-              distances =
-                IntMap.union
-                  (fun _ v1 v2 -> Some (min v1 v2))
-                  a.distances b.distances;
+              distances = union_min a.distances b.distances;
+              distances_per_instruction =
+                merge_per_instruction a.distances_per_instruction
+                  b.distances_per_instruction;
             });
         changed =
           (fun ~before ~after ->
             (not (IntMap.equal Int.equal before.distances after.distances))
-            || Array.length before.distances_per_instruction
-               <> Array.length after.distances_per_instruction);
+            || not
+                 (equal_per_instruction before.distances_per_instruction
+                    after.distances_per_instruction));
         skip_block = Fun.const false;
         get = IntHashtbl.find store;
         set = IntHashtbl.replace store;
@@ -108,6 +187,7 @@ module NextUseDistances = struct
       Logs.debug (fun m ->
           m "Block num instructions: %s\n"
             ([%show: int array] block_num_instructions));
+      let loop_defs = loop_defs (calc_block_defs graph) in
       let fact = fact () in
       let handle_instruction i a =
         let l = block_lengths.(a.block_pos) in
@@ -144,9 +224,20 @@ module NextUseDistances = struct
         let pos = Loop.Dom.position_of_uid uid in
         let lookup uid' =
           let pos' = Loop.Dom.position_of_uid uid' in
-          (* if edge is a loop backedge, then any next-use distances will be after the
-             redefinition of the variable making them invalid *)
-          if Loop.Dom.dominates pos' pos then fact.init_info else fact.get uid'
+          let info = fact.get uid' in
+          if Loop.Dom.dominates pos' pos then begin
+            (* only loop invariant values can be propagated across
+               backedges, so remove values defined inside the loop. *)
+            let defined_in_loop = loop_defs pos' in
+            let keep idx _ = not (IntSet.mem idx defined_in_loop) in
+            {
+              info with
+              distances = IntMap.filter keep info.distances;
+              distances_per_instruction =
+                Array.map (IntMap.filter keep) info.distances_per_instruction;
+            }
+          end
+          else info
         in
         function
         | G.Exit -> { (transfer pos fact.init_info) with count = 1 }
@@ -372,6 +463,9 @@ module Make
          and type Dom.uid = G.uid)
     (NextUseDistances : NextUseDistances.S with module G = G)
     (M : sig
+      val is_call_pcopy : Target.instr -> bool
+      (** True if a instruction is a pcopy inserted before an instruction *)
+
       val matches : Target.reg -> bool
       val k : int
       val next_use_distances : NextUseDistances.distances
@@ -577,56 +671,90 @@ struct
       | G.Label ((uid, _), info) ->
         (uid, RegSet.(union w (filter M.matches (of_list info.args))))
     in
-    let rec go instr_num w s = function
+    let rec handle_instruction ~head ~instr_uses ~instr_defs ~add_head ~tail
+        instr_num w s =
+      let r = RegSet.(diff (filter M.matches instr_uses) w) in
+      Logs.debug (fun m -> m "R: %a\n" (RegSet.pp Target.pp_reg) r);
+      (* todo: just use RegSet.union r ? *)
+      let w, s =
+        RegSet.fold
+          (fun use (w, s) -> (RegSet.add use w, RegSet.add use s))
+          r (w, s)
+      in
+      Logs.debug (fun m ->
+          m "W after adding uses in block %d: %s\n"
+            G.(id (zip zblock))
+            ([%show: G.regs] (RegSet.elements w)));
+      let head, { w; s } =
+        limit ~add_spills state { w; s } uid instr_num head M.k
+      in
+      (* add reloads for vars in r *)
+      let head =
+        if add_spills then
+          RegSet.fold
+            (fun var head ->
+              Logs.debug (fun m -> m "Reloading %a\n" Target.pp_reg var);
+              (* todo: look into why it tries to reload variables that haven't been spilled
+                 could be because of r being calculated incorrectly *)
+              try
+                let instr = reload state var in
+                G.Head (head, Instruction instr)
+              with Not_found -> head)
+            (RegSet.filter is_valid_vreg r)
+            head
+        else head
+      in
+      let head = add_head head in
+      let w = RegSet.(union w (filter M.matches instr_defs)) in
+      let next_instr_num, next_defs =
+        let rec loop instr_num = function
+          | G.Tail (Instruction pcopy, tail) when M.is_call_pcopy pcopy ->
+            loop (instr_num + 1) tail
+          | G.Tail (Instruction next, _) ->
+            (instr_num, RegSet.(cardinal (filter M.matches (Target.defs next))))
+          | Last _ -> (instr_num, 0)
+        in
+        loop (instr_num + 1) tail
+      in
+      (* provide room for definitions of next instruction *)
+      (* measured from previous instruction because the next instruction's
+         uses don't matter when writing to result registers *)
+      let head, { w; s } =
+        limit ~add_spills state { w; s } uid next_instr_num head
+          (Int.max 0 (M.k - next_defs))
+      in
+      go (instr_num + 1) w s (head, tail)
+    and go instr_num w s = function
+      | head, G.Tail (Instruction pcopy1, tail) when M.is_call_pcopy pcopy1 ->
+        let rec loop ~instr_num ~instr_uses ~instr_defs ~add_head = function
+          | G.Tail (Instruction pcopy2, tail) when M.is_call_pcopy pcopy2 ->
+            loop
+              ~instr_uses:(Target.RegSet.union instr_uses (Target.uses pcopy2))
+              ~instr_defs:(Target.RegSet.union instr_defs (Target.defs pcopy2))
+              ~add_head:(fun head -> G.Head (add_head head, Instruction pcopy2))
+              ~instr_num:(instr_num + 1) tail
+          | G.Tail (Instruction call, tail) ->
+            Logs.debug (fun m -> m "Call Instr: %a\n" Target.pp_instr call);
+            let instr_uses =
+              Target.RegSet.(
+                union (diff (Target.uses call) instr_defs) instr_uses)
+            in
+            let instr_defs = Target.defs call in
+            handle_instruction ~head ~instr_uses ~instr_defs
+              ~add_head:(fun head -> G.Head (add_head head, Instruction call))
+              ~tail instr_num w s
+          | G.Last _ -> failwith "Expected instruction after bundled pcopies"
+        in
+        loop ~instr_num:(instr_num + 1) ~instr_uses:(Target.uses pcopy1)
+          ~instr_defs:(Target.defs pcopy1)
+          ~add_head:(fun head -> G.Head (head, Instruction pcopy1))
+          tail
       | head, G.Tail (Instruction instr, tail) ->
         Logs.debug (fun m -> m "Instr: %a\n" Target.pp_instr instr);
-        let r = RegSet.(diff (filter M.matches (Target.uses instr)) w) in
-        Logs.debug (fun m -> m "R: %a\n" (RegSet.pp Target.pp_reg) r);
-        (* todo: just use RegSet.union r ? *)
-        let w, s =
-          RegSet.fold
-            (fun use (w, s) -> (RegSet.add use w, RegSet.add use s))
-            r (w, s)
-        in
-        Logs.debug (fun m ->
-            m "W after adding uses in block %d: %s\n"
-              G.(id (zip zblock))
-              ([%show: G.regs] (RegSet.elements w)));
-        let head, { w; s } =
-          limit ~add_spills state { w; s } uid instr_num head M.k
-        in
-        (* add reloads for vars in r *)
-        let head =
-          if add_spills then
-            RegSet.fold
-              (fun var head ->
-                Logs.debug (fun m -> m "Reloading %a\n" Target.pp_reg var);
-                (* todo: look into why it tries to reload variables that haven't been spilled
-                   could be because of r being calculated incorrectly *)
-                try
-                  let instr = reload state var in
-                  G.Head (head, Instruction instr)
-                with Not_found -> head)
-              (RegSet.filter is_valid_vreg r)
-              head
-          else head
-        in
-        let head = G.Head (head, Instruction instr) in
-        let w = RegSet.(union w (filter M.matches (Target.defs instr))) in
-        let next_defs =
-          match tail with
-          | G.Tail (Instruction next, _) ->
-            RegSet.(cardinal (filter M.matches (Target.defs next)))
-          | Last _ -> 0
-        in
-        (* provide room for definitions of next instruction *)
-        (* measured from previous instruction because the next instruction's
-           uses don't matter when writing to result registers *)
-        let head, { w; s } =
-          limit ~add_spills state { w; s } uid (instr_num + 1) head
-            (Int.max 0 (M.k - next_defs))
-        in
-        go (instr_num + 1) w s (head, tail)
+        handle_instruction ~head ~instr_uses:(Target.uses instr)
+          ~instr_defs:(Target.defs instr)
+          ~add_head:(fun head -> G.Head (head, Instruction instr))
+          ~tail instr_num w s
       | head, G.Last l ->
         let handle_instruction instr =
           let r = RegSet.(diff (filter M.matches (Target.uses instr)) w) in
@@ -772,6 +900,9 @@ module X86 (RegClass : RegClass with module Target = X86.Target) = struct
         (struct
           include Matches
           include RegClass
+          let is_call_pcopy instr =
+            instr.Target.instr = "pcopy"
+            && not (Target.RegSet.is_empty instr.clobber_regs)
           let next_use_distances = next_use_distances
           let liveness = liveness
         end) in
@@ -780,26 +911,34 @@ module X86 (RegClass : RegClass with module Target = X86.Target) = struct
     let module Reconstruct = Reconstruct.Make (X86.Target) (X86.Cfg) (Loop.Dom)
     in
     let reconstruct_copies reg graph =
-      if not (Matches.matches reg) then graph
-      else begin
+      match reg with
+      | X86.Target.Virtual _ when Matches.matches reg ->
         let copies = Spill'.RegHashtbl.find_all spill_state.copies reg in
         let def_blocks =
           List.map
             (fun r ->
-              Deadcode.IntHashtbl.find spill_state.select_state.vreg_block
-                (X86.Target.index r))
+              ( begin try
+                  Deadcode.IntHashtbl.find spill_state.select_state.vreg_block
+                    (X86.Target.index r)
+                with Not_found ->
+                  failwith
+                  @@ Format.asprintf
+                       "Cannot find virtual register for register %a"
+                       X86.Target.pp_reg r
+                end,
+                r ))
             (reg :: copies)
         in
-        Format.printf "Reconstructing reg %a with copies %a\n" X86.Target.pp_reg
-          reg X86.Target.pp_regs copies;
+        (* Pruning uses the old liveness info before spilling, so it
+           may create extra phis, but it is better than recomputing liveness
+           again since liveness has to be recomputed again for register allocation. *)
         Reconstruct.reconstruct
+          (fun y a -> X86.Target.RegSet.mem a (liveness.live_in y))
           (fun () ->
             spill_state.select_state.fresh_vreg RegClass.reg_class
               (X86.Target.Reg.width reg))
-          reg
-          (Spill'.RegSet.of_list copies)
-          def_blocks graph
-      end
+          (List.hd def_blocks) (List.tl def_blocks) graph
+      | _ -> graph
     in
     let reconstruct_regs =
       X86.Target.RegSet.of_list (Spill'.RegHashtbl.keys_list spill_state.copies)
@@ -830,6 +969,9 @@ module Arm (RegClass : RegClass with module Target = Arm.Target) = struct
         (struct
           include Matches
           include RegClass
+          let is_call_pcopy instr =
+            instr.Target.instr = "pcopy"
+            && not (Target.RegSet.is_empty instr.clobber_regs)
           let next_use_distances = next_use_distances
           let liveness = liveness
         end) in
@@ -838,21 +980,34 @@ module Arm (RegClass : RegClass with module Target = Arm.Target) = struct
     let module Reconstruct = Reconstruct.Make (Arm.Target) (Arm.Cfg) (Loop.Dom)
     in
     let reconstruct_copies reg graph =
-      let copies = Spill'.RegHashtbl.find_all spill_state.copies reg in
-      let def_blocks =
-        List.map
-          (fun r ->
-            Deadcode.IntHashtbl.find spill_state.select_state.vreg_block
-              (Arm.Target.index r))
-          (reg :: copies)
-      in
-      Reconstruct.reconstruct
-        (fun () ->
-          spill_state.select_state.fresh_vreg RegClass.reg_class
-            (Arm.Target.Reg.width reg))
-        reg
-        (Spill'.RegSet.of_list copies)
-        def_blocks graph
+      match reg with
+      | Arm.Target.Virtual _ when Matches.matches reg ->
+        let copies = Spill'.RegHashtbl.find_all spill_state.copies reg in
+        let def_blocks =
+          List.map
+            (fun r ->
+              ( begin try
+                  Deadcode.IntHashtbl.find spill_state.select_state.vreg_block
+                    (Arm.Target.index r)
+                with Not_found ->
+                  failwith
+                  @@ Format.asprintf
+                       "Cannot find virtual register for register %a"
+                       Arm.Target.pp_reg r
+                end,
+                r ))
+            (reg :: copies)
+        in
+        (* Pruning uses the old liveness info before spilling, so it
+           may create extra phis, but it is better than recomputing liveness
+           again since liveness has to be recomputed again for register allocation. *)
+        Reconstruct.reconstruct
+          (fun y a -> Arm.Target.RegSet.mem a (liveness.live_in y))
+          (fun () ->
+            spill_state.select_state.fresh_vreg RegClass.reg_class
+              (Arm.Target.Reg.width reg))
+          (List.hd def_blocks) (List.tl def_blocks) graph
+      | _ -> graph
     in
     let reconstruct_regs =
       Arm.Target.RegSet.of_list (Spill'.RegHashtbl.keys_list spill_state.copies)

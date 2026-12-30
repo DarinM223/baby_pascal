@@ -79,7 +79,7 @@ let setup_register_shuffle ~(regs : X86.Target.reg array)
   in
   let idx phys = find_reg_index regs (X86.Target.Physical phys) in
   let set_reg idx = function
-    | X86.Target.Virtual vreg -> vreg.reg <- regs.(idx)
+    | X86.Target.Virtual vreg -> vreg.reg := regs.(idx)
     | _ -> failwith "Register not virtual"
   in
   let next_vreg =
@@ -124,7 +124,7 @@ let setup_register_shuffle ~(regs : X86.Target.reg array)
   List.iter (fun t -> CCVector.push srcs (setup_occupied t)) uses;
   List.iter (fun t -> CCVector.push dests (setup_constrained t)) defs;
   let old_vregs =
-    Array.init (Array.length vregs) (fun i -> (get_vreg vregs.(i)).reg)
+    Array.init (Array.length vregs) (fun i -> !((get_vreg vregs.(i)).reg))
   in
   let to_operands l =
     List.map (fun r -> X86.Target.Reg r) (CCVector.to_list l)
@@ -145,7 +145,8 @@ let setup_register_shuffle ~(regs : X86.Target.reg array)
   let clobbered =
     List.fold_left
       (fun acc -> function
-        | X86.Target.Reg (Virtual { reg_constr = UsePhysical phys; _ } as reg)
+        | X86.Target.Reg
+            (Virtual { reg_constr = { contents = UsePhysical phys }; _ } as reg)
           ->
           X86.Target.RegMap.add (Physical phys) reg acc
         | _ -> acc)
@@ -153,7 +154,7 @@ let setup_register_shuffle ~(regs : X86.Target.reg array)
       (CCList.drop (List.length srcs) dests)
   in
   let id = X86.Target.index in
-  let reg vreg = (get_vreg vreg).reg in
+  let reg vreg = !((get_vreg vreg).reg) in
   let live_through_clobbered vreg =
     try
       let clobbered = X86.Target.RegMap.find (reg vreg) clobbered in
@@ -163,7 +164,8 @@ let setup_register_shuffle ~(regs : X86.Target.reg array)
   let live_through_dest vreg =
     try
       let get_reg_constr = function
-        | X86.Target.Reg (Virtual { reg_constr = UsePhysical phys; _ }) ->
+        | X86.Target.Reg
+            (Virtual { reg_constr = { contents = UsePhysical phys }; _ }) ->
           Some (X86.Target.Physical phys)
         | _ -> None
       in
@@ -244,7 +246,8 @@ let test_pcopy_instr ~regs head =
         instr
         |> X86.Target.map_uses X86.Target.to_colored
         |> X86.Target.map_defs (function
-          | X86.Target.Reg (Virtual { reg_constr = UsePhysical phys; _ }) ->
+          | X86.Target.Reg
+              (Virtual { reg_constr = { contents = UsePhysical phys }; _ }) ->
             Reg regs.(find_reg_index regs (Physical phys))
           | op -> op)
       in
@@ -320,11 +323,11 @@ let check_result_state ~extra_curr_live ~uses ~defs ~extra_clobbered_regs
           through"
          vreg'.id X86.Target.pp_reg
          old_vregs.(vreg'.id - X86.Regs.start_virtual_counter - 1)
-         X86.Target.pp_reg vreg'.reg)
+         X86.Target.pp_reg !(vreg'.reg))
       (X86.Target.RegMap.find
          old_vregs.(vreg'.id - X86.Regs.start_virtual_counter - 1)
          init_state)
-      (X86.Target.RegMap.find vreg'.reg result_state)
+      (X86.Target.RegMap.find !(vreg'.reg) result_state)
   in
   List.iter check_live_through (List.map (fun i -> vregs.(i)) live_throughs)
 
@@ -645,6 +648,188 @@ let test_register_shuffle7 () =
   check_result_state ~extra_curr_live ~uses ~defs ~extra_clobbered_regs
     ~old_vregs ~vregs ~init_state ~result_state
 
+(* Tests backedge phi copy that forms a chain of three registers. *)
+let test_phi_copy_chain () =
+  (* body's backedge passes rsi, r13 and rbx to the header's phi registers rbx, r14 and r13. *)
+  let cfg =
+    let open X86.Target in
+    let open X86.Cfg in
+    unfocus
+    @@ branch ~args:[] (1, "loop")
+    @@ label
+         ~args:(List.map (fun r -> Physical r) X86.Regs.[ rbx; r14; r13 ])
+         (1, "loop")
+    @@ cbranch ~args:[] Graph.Cond.EQ ~ifso:(2, "body") ~ifnot:(3, "exit")
+    @@ label ~args:[] (2, "body")
+    @@ branch
+         ~args:(List.map (fun r -> Reg (Physical r)) X86.Regs.[ rsi; r13; rbx ])
+         (1, "loop")
+    @@ label ~args:[] (3, "exit")
+    @@ exit @@ focus_entry empty
+  in
+  let extra = X86.Cfg.precalculate_edges cfg in
+  let module Dom = Dominator.Make (X86.Cfg) ((val extra)) in
+  let select_state = Select_x86.State.init () in
+  let module RegClass = struct
+    module Target = X86.Target
+    let reg_class = X86.Target.Int
+    let k = 16
+  end in
+  let module X86Spill = Spill.X86 (RegClass) in
+  let liveness =
+    X86.Target.
+      {
+        X86Spill.Liveness.live_in = (fun _ -> RegSet.empty);
+        live_out = (fun _ -> RegSet.empty);
+        used_in_block = (fun _ -> RegSet.empty);
+        dies = (fun _ _ -> None);
+        max_register_pressure = (fun _ -> 0);
+      }
+  in
+  let module Regalloc =
+    Regalloc.Make (X86.Target) (X86.Cfg) (Select_x86.State) (X86Spill.Liveness)
+      (Dom)
+      (X86Spill.Matches)
+  in
+  let state =
+    Regalloc.init_state ~select_state ~num_vars:0 ~regs
+      ~block_execution_frequency:(Fun.const 1.) ~liveness
+  in
+  let idx reg = find_reg_index regs (X86.Target.Physical reg) in
+  (* the buggy code only added the reverse copy when the phi register was
+     occupied, so mark the two phi destinations that are occupied. *)
+  CCBV.set state.occupied (idx X86.Regs.r13);
+  CCBV.set state.occupied (idx X86.Regs.r14);
+  let cfg =
+    Regalloc.implement_phi_copies state cfg ~src:(Dom.position_of_uid 2)
+      ~dest:(Dom.position_of_uid 1)
+  in
+  (* collect the inserted parallel copies in execution order. *)
+  let pcopys =
+    let (_, tail), _ = X86.Cfg.focus 2 cfg in
+    let rec go = function
+      | X86.Cfg.Last _ -> []
+      | Tail (Instruction instr, tail) -> instr :: go tail
+    in
+    List.filter X86.Target.is_pcopy (go tail)
+  in
+  (* interpret the parallel copies to see which value each register ends up holding. *)
+  let init = List.map (fun r -> (r, r)) X86.Regs.int_regs in
+  let apply_pcopy state pcopy =
+    let updates =
+      List.map2
+        (fun dest src ->
+          let dest =
+            match X86.Target.destruct_reg dest with
+            | Some (Physical dest) -> dest
+            | _ -> failwith "phi chain test: invalid destination"
+          in
+          let src =
+            match X86.Target.destruct_reg src with
+            | Some (Physical src) -> src
+            | _ -> failwith "phi chain test: invalid source"
+          in
+          (dest, List.assoc src state))
+        (X86.Target.dests pcopy) (X86.Target.srcs pcopy)
+    in
+    List.map
+      (fun (r, v) ->
+        match List.assoc_opt r updates with
+        | Some v -> (r, v)
+        | None -> (r, v))
+      state
+  in
+  let final = List.fold_left apply_pcopy init pcopys in
+  let check_move dest src =
+    check
+      X86.Target.(testable pp_physical_reg equal_physical_reg)
+      (Format.asprintf "expected %a to hold the old value of %a"
+         X86.Target.pp_reg (X86.Target.Physical dest) X86.Target.pp_reg
+         (X86.Target.Physical src))
+      src (List.assoc dest final)
+  in
+  check_move X86.Regs.r13 X86.Regs.rbx;
+  check_move X86.Regs.r14 X86.Regs.r13;
+  check_move X86.Regs.rbx X86.Regs.rsi
+
+let test_free_dead_on_exit () =
+  let select_state = Select_x86.State.init () in
+  let vreg0 = get_vreg (select_state.fresh_vreg X86.Target.Int 8) in
+  let vreg1 = get_vreg (select_state.fresh_vreg X86.Target.Int 8) in
+  let def_instr vreg =
+    X86.Target.(mov ~dest:(Reg (Virtual vreg)) ~src:(Imm 1))
+  in
+  (* vreg0 is not live out through the dead branch
+     so it must not be occupied before the join branch defines vreg1 *)
+  let cfg =
+    let open X86.Cfg in
+    unfocus
+    @@ instruction (def_instr vreg0)
+    @@ cbranch ~args:[] Graph.Cond.EQ ~ifso:(1, "dead") ~ifnot:(2, "live")
+    @@ label (1, "dead")
+    @@ branch (3, "join")
+    @@ label (2, "live")
+    @@ label (5, "live_final")
+    @@ return ~uses:[ Reg (Virtual vreg0) ]
+    @@ label (3, "join")
+    @@ instruction (def_instr vreg1)
+    @@ label (4, "join_final")
+    @@ instruction
+         X86.Target.(instr "nop" ~defs:[] ~uses:[ Reg (Virtual vreg1) ])
+    @@ exit @@ focus_entry empty
+  in
+  let extra = X86.Cfg.precalculate_edges cfg in
+  let module Dom = Dominator.Make (X86.Cfg) ((val extra)) in
+  let module RegClass = struct
+    module Target = X86.Target
+    let reg_class = X86.Target.Int
+    let k = 16
+  end in
+  let module X86Spill = Spill.X86 (RegClass) in
+  let module Regalloc =
+    Regalloc.Make (X86.Target) (X86.Cfg) (Select_x86.State) (X86Spill.Liveness)
+      (Dom)
+      (X86Spill.Matches)
+  in
+  let regs = X86.[| Target.Physical Regs.rax |] in
+  let num_vars =
+    List.fold_left max 0
+      (Utils.IntHashtbl.keys_list select_state.Select_x86.State.vreg_block)
+    + 1
+  in
+  let liveness = X86Spill.Liveness.calc cfg in
+  let state =
+    Regalloc.init_state ~select_state ~num_vars ~regs
+      ~block_execution_frequency:(Fun.const 1.) ~liveness
+  in
+  ignore @@ Regalloc.color_graph state X86.Target.RegSet.empty cfg (fun _ -> ());
+  let reg = X86.Target.(testable pp_reg equal_reg) in
+  let virtual_reg =
+    X86.Target.(
+      testable pp_virtual_reg (fun v1 v2 -> equal_reg (Virtual v1) (Virtual v2)))
+  in
+  let expected = X86.(Target.Physical Regs.rax) in
+  check reg "vreg0 colors with rax" !(vreg0.reg) expected;
+  Regalloc.load_block_state state (Dom.position_of_uid X86.Cfg.entry_uid);
+  check bool "rax stays occupied at entry block exit" true
+    (CCBV.get state.occupied 0);
+  check (option virtual_reg) "vreg0 occupies rax at entry block exit"
+    state.reg_current_var.(0) (Some vreg0);
+  Regalloc.load_block_state state (Dom.position_of_uid 1);
+  check bool "rax is not occupied at dead branch exit" false
+    (CCBV.get state.occupied 0);
+  Regalloc.load_block_state state (Dom.position_of_uid 2);
+  check bool "rax is occupied at live branch exit" true
+    (CCBV.get state.occupied 0);
+  check (option virtual_reg) "vreg0 occupies rax at live branch exit"
+    state.reg_current_var.(0) (Some vreg0);
+  check reg "join block reuses rax for vreg1" !(vreg1.reg) expected;
+  Regalloc.load_block_state state (Dom.position_of_uid 3);
+  check bool "vreg1 is occupied at join branch exit" true
+    (CCBV.get state.occupied 0);
+  check (option virtual_reg) "vreg1 occupies rax at join branch exit"
+    state.reg_current_var.(0) (Some vreg1)
+
 let _ =
   let _ = Random.set_state (Random.get_state ()) in
   Logs.set_reporter (Logs_fmt.reporter ());
@@ -669,5 +854,8 @@ let _ =
              `Quick test_register_shuffle6
         :: test_case "multiple uses with same register" `Quick
              test_register_shuffle7
+        :: test_case "backedge phi copy is a chain" `Quick test_phi_copy_chain
+        :: test_case "dead value frees register at block exit" `Quick
+             test_free_dead_on_exit
         :: randomized );
     ]

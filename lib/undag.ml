@@ -34,6 +34,19 @@ module Target = struct
   let reg typ r = Reg (typ, Normalize.Target.name r)
 end
 
+let rec typ_of_operand : Target.operand -> Ast.typ = function
+  | Target.Reg (typ, _) -> typ
+  | Label (typ, _, _) -> typ
+  | Instr instr ->
+    Option.get @@ fst
+    @@ Target.fold_defs
+         (fun acc op ->
+           match acc with
+           | Some typ -> (Some typ, op)
+           | None -> (Some (typ_of_operand op), op))
+         None instr
+  | Const _ -> Ast.TInteger64
+
 module NameSet = Normalize.NameSet
 module NameMap = Constprop.NameMap
 module Cfg = Graph.Make (Target)
@@ -157,7 +170,7 @@ let rec lower_getelementptr (module F : Normalize.Fresh) = function
         go (offset + offset') tmp (typ, idxs)
       | _, [] ->
         begin match (offset, tmp) with
-        | 0, Target.Instr instr -> instr
+        | 0, Target.Instr instr -> Target.map_defs (fun _ -> dest) instr
         | 0, src -> Target.assign ~dest ~src
         | _ -> Target.bop Ast.Add ~dest ~src1:tmp ~src2:(Const offset)
         end

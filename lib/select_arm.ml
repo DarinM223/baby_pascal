@@ -30,7 +30,13 @@ module State = struct
             IntHashtbl.replace vreg_block !c r.curr_block;
             let rec reg =
               Target.Virtual
-                { id = !c; reg_class = clz; width; reg; reg_constr = Any }
+                {
+                  id = !c;
+                  reg_class = clz;
+                  width;
+                  reg = ref reg;
+                  reg_constr = ref Target.Any;
+                }
             in
             reg);
         mapping;
@@ -54,7 +60,7 @@ module State = struct
 
   let assign_vreg { fresh_vreg; mapping; _ } clz = function
     | Undag.Target.Reg (typ, n) ->
-      let vreg = fresh_vreg clz (width_of_typ typ) in
+      let vreg = fresh_vreg clz (Ast.sizeof typ) in
       NameHashtbl.add mapping n (Reg vreg);
       vreg
     | _ -> failwith "assign_vreg: expected destination to be register"
@@ -112,27 +118,10 @@ module Select = struct
       | _ -> None
     with Failed -> None
 
-  let rec typ_of_operand : Undag.Target.operand -> Ast.typ = function
-    | Undag.Target.Reg (typ, _) -> typ
-    | Label (typ, _, _) -> typ
-    | Instr instr ->
-      Option.get @@ fst
-      @@ Undag.Target.fold_defs
-           (fun acc op ->
-             match acc with
-             | Some typ -> (Some typ, op)
-             | None -> (Some (typ_of_operand op), op))
-           None instr
-    | Const _ -> Ast.TInteger64
-
-  let reg_class_of_type = function
-    | Ast.TDouble | TSingle -> Target.Float
-    | _ -> Target.Int
-
   let rec reg_class_of_operand : Undag.Target.operand -> Target.reg_class =
     function
-    | Undag.Target.Reg (typ, _) -> reg_class_of_type typ
-    | Label (typ, _, _) -> reg_class_of_type typ
+    | Undag.Target.Reg (typ, _) -> Target.reg_class_of_type typ
+    | Label (typ, _, _) -> Target.reg_class_of_type typ
     | Instr instr ->
       let reg_class =
         fst
@@ -146,8 +135,8 @@ module Select = struct
     | Const _ -> Int
 
   let rec width_of_operand = function
-    | Undag.Target.Reg (typ, _) -> width_of_typ typ
-    | Label (typ, _, _) -> width_of_typ typ
+    | Undag.Target.Reg (typ, _) -> Ast.sizeof typ
+    | Label (typ, _, _) -> Ast.sizeof typ
     | Instr instr ->
       fst
       @@ Undag.Target.fold_defs
@@ -262,7 +251,7 @@ module Select = struct
     @> setters (k (List.map (fun (_, _, dest) -> dest) args))
 
   let pcopies clobber dests args rest =
-    if List.length dests > 0 then
+    if List.length dests > 0 || clobber <> [] then
       Target.with_clobber_regs
         (clobber
         |> List.map (fun r -> Target.Physical r)
@@ -313,39 +302,21 @@ module Select = struct
       go [] l k
     in
     match instruction with
-    | Undag.Target.Assign ((Label (typ, _, _) as dest), src) ->
-      let open Target in
+    | Undag.Target.Assign ((Label _ as dest), src) ->
       let* dest = translate_operand dest in
-      let src_typ = typ_of_operand src in
       let* src = translate_operand src in
       let build_dest, dest' = load_label_or_reg state dest in
-      begin match src_typ with
-      | Ast.TArray _ | TRecord _ ->
-        let build_src, src = load_label_or_reg state src in
-        build_dest @@ build_src
-        @@ copy_value ~size:(Ast.sizeof typ) ~dest:dest' ~src ~mk_tmp:(fun () ->
-            state.fresh_vreg Int 8)
-        @@ k dest
-      | _ ->
-        let dest' =
-          Target.MemAddr
-            {
-              base = dest';
-              displacement = 0;
-              scale = 0;
-              index = dest';
-              preindexed = false;
-            }
-        in
-        build_dest @@ Target.mov ~dest:dest' ~src @> k dest
-      end
-    | Undag.Target.Assign
-        (dest, (Label ((Ast.TArray _ | TRecord _), _, _) as src)) ->
-      let open Target in
-      let dest_class = reg_class_of_operand dest in
-      let dest = assign_vreg dest_class dest in
-      let* src = translate_operand src in
-      instr "adr" ~defs:[ dest ] ~uses:[ src ] @> k dest
+      let dest' =
+        Target.MemAddr
+          {
+            base = dest';
+            displacement = 0;
+            scale = 0;
+            index = dest';
+            preindexed = false;
+          }
+      in
+      build_dest @@ Target.mov ~dest:dest' ~src @> k dest
     | Undag.Target.Assign (dest, src) ->
       let open Target in
       let dest_class = reg_class_of_operand dest in
@@ -422,7 +393,7 @@ module Select = struct
     | Undag.Target.Return ops ->
       let ops_classes = List.map reg_class_of_operand ops in
       let ops_widths = List.map width_of_operand ops in
-      let ops_types = List.map typ_of_operand ops in
+      let ops_types = List.map Undag.typ_of_operand ops in
       let* ops = translate_operands ops in
       begin match
         List.combine
@@ -449,10 +420,10 @@ module Select = struct
                  })
         in
         begin match op_typ with
-        | Ast.TRecord fields ->
+        | Ast.TPointer (TRecord fields) ->
           begin match is_homogeneous_aggregate fields with
           | Some (typ, offsets) ->
-            let width = width_of_typ typ in
+            let width = Ast.sizeof typ in
             let float_param_idx = ref 0 in
             let rec go uses = function
               | [] -> Cfg.Last (Cfg.Return (Target.return ~uses))
@@ -466,10 +437,10 @@ module Select = struct
             in
             go [] offsets
           | None ->
-            let op_typ_size = Ast.sizeof op_typ in
+            let op_typ_size = Ast.sizeof (TRecord fields) in
             if op_typ_size > 16 then
               (* copy entire struct into the saved param slot *)
-              copy_value ~size:(Ast.sizeof op_typ)
+              copy_value ~size:op_typ_size
                 ~dest:(Option.get state.struct_return_arg_slot) ~src:op_reg
                 ~mk_tmp:(fun () -> state.fresh_vreg Int 8)
               @@ Cfg.Last (Cfg.Return (Target.return ~uses:[]))
@@ -502,8 +473,12 @@ module Select = struct
       end
     | Undag.Target.Call (dest, f, args) ->
       let open Target in
-      let dest_typ = typ_of_operand dest in
-      let dest_typ_size = Ast.sizeof dest_typ in
+      let dest_typ = Undag.typ_of_operand dest in
+      let dest_typ_size =
+        match dest_typ with
+        | Ast.TPointer ((TRecord _ | TArray _) as typ) -> Ast.sizeof typ
+        | typ -> Ast.sizeof typ
+      in
       let dest_class = reg_class_of_operand dest in
       let dest_width = width_of_operand dest in
       let dest = assign_vreg (reg_class_of_operand dest) dest in
@@ -514,8 +489,8 @@ module Select = struct
         | (arg, arg') :: args ->
           let width = width_of_operand arg in
           begin match arg with
-          | Undag.Target.Reg ((Ast.TRecord fields as typ), _)
-          | Undag.Target.Label ((Ast.TRecord fields as typ), _, _) ->
+          | Undag.Target.Reg (Ast.TPointer (TRecord fields as typ), _)
+          | Undag.Target.Label (Ast.TPointer (TRecord fields as typ), _, _) ->
             let handle_memory () =
               (* allocate the struct on the stack, copy the data over,
                  and then pass in a pointer to the data using the
@@ -559,7 +534,8 @@ module Select = struct
                 ~int_args:(Reg slot_ptr :: int_args) ~float_dests ~float_args
                 ~int_param_idx:(int_param_idx + 1) ~float_param_idx k args
             in
-            let handle_regs ~int_param_idx ~float_param_idx regs offsets =
+            let handle_regs ~int_dests ~int_args ~float_dests ~float_args
+                ~int_param_idx ~float_param_idx regs offsets =
               (* reg <- offset(arg') where offset starts at 0 and increments by 8 *)
               let build_arg_reg, arg_reg = load_label_or_reg state arg' in
               let k tail =
@@ -583,6 +559,13 @@ module Select = struct
               build_args ~int_dests ~int_args ~float_dests ~float_args
                 ~int_param_idx ~float_param_idx k args
             in
+            let arg_of_call_conv = function
+              | Reg
+                  (Virtual { reg_constr = { contents = UsePhysical phys }; _ })
+                ->
+                Reg (Physical phys)
+              | _ -> Imm 0
+            in
             begin match is_homogeneous_aggregate fields with
             | None ->
               let typ_size = Ast.sizeof typ in
@@ -592,18 +575,21 @@ module Select = struct
                   (typ_size / 8) + if typ_size mod 8 = 0 then 0 else 1
                 in
                 let offsets = List.init chunks (fun i -> i * 8) in
-                let rec build_regs int_param_idx float_param_idx acc = function
-                  | 0 -> (int_param_idx, float_param_idx, List.rev acc)
+                let rec build_regs ~int_dests ~int_args ~int_param_idx acc =
+                  function
+                  | 0 -> (int_dests, int_args, int_param_idx, List.rev acc)
                   | n ->
-                    let arg =
+                    let dest =
                       call_conv ~on_stack:ignore_stack state width Int
                         int_param_idx
                     in
-                    build_regs (int_param_idx + 1) float_param_idx (arg :: acc)
-                      (n - 1)
+                    let arg = arg_of_call_conv dest in
+                    build_regs ~int_dests:(dest :: int_dests)
+                      ~int_args:(arg :: int_args)
+                      ~int_param_idx:(int_param_idx + 1) (dest :: acc) (n - 1)
                 in
-                let int_param_idx, float_param_idx, regs =
-                  build_regs int_param_idx float_param_idx [] chunks
+                let int_dests, int_args, int_param_idx, regs =
+                  build_regs ~int_dests ~int_args ~int_param_idx [] chunks
                 in
                 (* Use ignore_stack so that new stack slots aren't created,
                  and we can check if we ran out of registers by seeing if
@@ -615,24 +601,29 @@ module Select = struct
                       | _ -> false)
                     regs
                 then handle_memory ()
-                else handle_regs ~int_param_idx ~float_param_idx regs offsets
+                else
+                  handle_regs ~int_dests ~int_args ~float_dests ~float_args
+                    ~int_param_idx ~float_param_idx regs offsets
             | Some (typ, offsets) ->
-              let width = width_of_typ typ in
+              let width = Ast.sizeof typ in
               (* get registers for homogenous aggregate
                  if some are stack slots then handle memory *)
-              let rec build_regs int_param_idx float_param_idx acc = function
-                | 0 -> (int_param_idx, float_param_idx, List.rev acc)
+              let rec build_regs ~float_dests ~float_args ~float_param_idx acc =
+                function
+                | 0 -> (float_dests, float_args, float_param_idx, List.rev acc)
                 | n ->
-                  let arg =
+                  let dest =
                     Target.subst_reg_operand (Target.Reg.lower_to_width width)
                     @@ call_conv ~on_stack:ignore_stack state width Float
                          float_param_idx
                   in
-                  build_regs int_param_idx (float_param_idx + 1) (arg :: acc)
-                    (n - 1)
+                  let arg = arg_of_call_conv dest in
+                  build_regs ~float_dests:(dest :: float_dests)
+                    ~float_args:(arg :: float_args)
+                    ~float_param_idx:(float_param_idx + 1) (dest :: acc) (n - 1)
               in
-              let int_param_idx, float_param_idx, regs =
-                build_regs int_param_idx float_param_idx []
+              let float_dests, float_args, float_param_idx, regs =
+                build_regs ~float_dests ~float_args ~float_param_idx []
                   (List.length offsets)
               in
               (* Use ignore_stack so that new stack slots aren't created,
@@ -645,7 +636,9 @@ module Select = struct
                     | _ -> false)
                   regs
               then handle_memory ()
-              else handle_regs ~int_param_idx ~float_param_idx regs offsets
+              else
+                handle_regs ~int_dests ~int_args ~float_dests ~float_args
+                  ~int_param_idx ~float_param_idx regs offsets
             end
           | _ ->
             let clz = reg_class_of_operand arg in
@@ -686,7 +679,7 @@ module Select = struct
          adr the pointer to it and move it into r8 *)
       let slot, int_dests, int_args, prelude =
         match dest_typ with
-        | Ast.TRecord fields ->
+        | Ast.TPointer (TRecord fields) ->
           begin match is_homogeneous_aggregate fields with
           | Some _ -> (None, [], [], fun t -> t)
           | None ->
@@ -725,7 +718,8 @@ module Select = struct
       let find_reg phys =
         List.find
           (function
-            | Reg (Virtual { reg_constr = UsePhysical r; _ }) when r = phys ->
+            | Reg (Virtual { reg_constr = { contents = UsePhysical r }; _ })
+              when r = phys ->
               true
             | _ -> false)
           clobbered
@@ -744,7 +738,7 @@ module Select = struct
         if dest_width = 0 then rest
         else
           match dest_typ with
-          | TRecord fields ->
+          | TPointer (TRecord fields) ->
             let dest_reg =
               match dest with
               | Reg reg -> reg
@@ -775,7 +769,7 @@ module Select = struct
             begin match is_homogeneous_aggregate fields with
             | Some (typ, offsets) ->
               (* for each offset, copy into V0, V1, V2, V3 *)
-              let width = width_of_typ typ in
+              let width = Ast.sizeof typ in
               let regs = ref [ Regs.d0; Regs.d1; Regs.d2; Regs.d3 ] in
               let go rest offset =
                 let reg =
@@ -938,7 +932,7 @@ module Select = struct
     let frame_offset = ref 16 in
     let rec build_args ~int_dests ~int_args ~float_dests ~float_args
         ~int_param_idx ~float_param_idx k = function
-      | (((Ast.TRecord fields as typ), _) as arg) :: rest ->
+      | ((Ast.TPointer (TRecord fields as typ), _) as arg) :: rest ->
         let width = width_of_operand (Reg arg) in
         let handle_memory () =
           (* Pass the pointer of the caller's stack slot into a new register *)
@@ -1018,7 +1012,7 @@ module Select = struct
             in
             build_regs ~int_dests ~int_args ~int_param_idx [] chunks
         | Some (typ, offsets) ->
-          let width = width_of_typ typ in
+          let width = Ast.sizeof typ in
           (* get registers for homogenous aggregate
              if some are stack slots then handle memory *)
           let rec build_regs ~float_dests ~float_args ~float_param_idx acc =
@@ -1085,22 +1079,32 @@ module Select = struct
         (int_args @ float_args, k)
     in
     (* check if struct return value is by memory *)
-    let int_dests, int_args =
+    let int_dests, int_args, k =
       match ret with
-      | Ast.TRecord fields
-        when Option.is_none (is_homogeneous_aggregate fields)
-             && Ast.sizeof ret > 16 ->
-        (* move x8 to a new reg and set it in the state struct *)
-        let arg = constrained Regs.x8 (state.fresh_vreg Int 8) in
-        let dest = state.fresh_vreg Int 8 in
-        state.struct_return_arg_slot <- Some dest;
-        ([ Reg dest ], [ Reg arg ])
-      | _ -> ([], [])
+      | Some ((Ast.TPointer (TRecord fields as typ), _) as reg) ->
+        let dest = State.assign_vreg state Int (Reg reg) in
+        if
+          Option.is_none (is_homogeneous_aggregate fields)
+          && Ast.sizeof typ > 16
+        then begin
+          (* move x8 to a new reg and set it in the state struct *)
+          let arg = constrained Regs.x8 (state.fresh_vreg Int 8) in
+          state.struct_return_arg_slot <- Some dest;
+          ([ Reg dest ], [ Reg arg ], Fun.id)
+        end
+        else
+          (* for convenience, allocate a stack slot for the return
+             record, even if it will be returned through registers
+             todo: might be able to eliminate this and do all
+             operations on registers directly *)
+          let slot = state.new_stack_slot (Ast.sizeof typ) in
+          ( [],
+            [],
+            fun tail -> instr "adr" ~defs:[ Reg dest ] ~uses:[ slot ] @> tail )
+      | _ -> ([], [], Fun.id)
     in
     build_args ~int_dests ~int_args ~float_dests:[] ~float_args:[]
-      ~int_param_idx:0 ~float_param_idx:0
-      (fun tail -> tail)
-      args
+      ~int_param_idx:0 ~float_param_idx:0 k args
 end
 
 include Isa.Codegen (Target) (Arm.Cfg) (Select)
@@ -1110,7 +1114,8 @@ let%expect_test "Fibonacci code generation" =
   let _, cfg =
     codegen_test_helper
       ~args:[ (TInteger64, "v") ]
-      ~ret:TInteger64 (State.init ()) cfg
+      ~ret:(Some (TInteger64, ("fibonacci", 0)))
+      (State.init ()) cfg
   in
   Format.printf "%a" Arm.Printer.pp_graph cfg;
   [%expect
@@ -1126,10 +1131,12 @@ let%expect_test "Fibonacci code generation" =
     label3(local=false)():
       sub 68any, 65any, #1
       pcopy [(69(%x0), 68any)]
+      pcopy []
       bl 70(%x0), 71(%x1), 72(%x2), 73(%x3), 74(%x4), 75(%x5), 76(%x6), 77(%x7), 78(%x8), 79(%x9), 80(%x10), 81(%x11), 82(%x12), 83(%x13), 84(%x14), 85(%x15), 86(%x16), 87(%x17), 88(%x18), 89(%x30), 90f(%d0), 91f(%d1), 92f(%d2), 93f(%d3), 94f(%d4), 95f(%d5), 96f(%d6), 97f(%d7), 98f(%d16), 99f(%d17), 100f(%d18), 101f(%d19), 102f(%d20), 103f(%d21), 104f(%d22), 105f(%d23), 106f(%d24), 107f(%d25), 108f(%d26), 109f(%d27), 110f(%d28), 111f(%d29), 112f(%d30), 113f(%d31), 69(%x0), fibonacci
       mov 67any, 70(%x0)
       sub 115any, 65any, #2
       pcopy [(116(%x0), 115any)]
+      pcopy []
       bl 117(%x0), 118(%x1), 119(%x2), 120(%x3), 121(%x4), 122(%x5), 123(%x6), 124(%x7), 125(%x8), 126(%x9), 127(%x10), 128(%x11), 129(%x12), 130(%x13), 131(%x14), 132(%x15), 133(%x16), 134(%x17), 135(%x18), 136(%x30), 137f(%d0), 138f(%d1), 139f(%d2), 140f(%d3), 141f(%d4), 142f(%d5), 143f(%d6), 144f(%d7), 145f(%d16), 146f(%d17), 147f(%d18), 148f(%d19), 149f(%d20), 150f(%d21), 151f(%d22), 152f(%d23), 153f(%d24), 154f(%d25), 155f(%d26), 156f(%d27), 157f(%d28), 158f(%d29), 159f(%d30), 160f(%d31), 116(%x0), fibonacci
       mov 114any, 117(%x0)
       add 162any, 67any, 114any
@@ -1167,7 +1174,7 @@ let%expect_test "Nested loops code generation" =
 let%expect_test "CBranch with both labels the same with different arguments" =
   let cfg = Examples.cbranch_same_label in
   let cfg = Undag.undag_graph cfg in
-  let _, cfg = codegen_function ~args:[] ~ret:Ast.TVoid (State.init ()) cfg in
+  let _, cfg = codegen_function ~args:[] ~ret:None (State.init ()) cfg in
   Format.printf "%a" Arm.Printer.pp_graph cfg;
   [%expect
     {|

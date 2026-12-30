@@ -45,6 +45,7 @@ rule token = parse
 | '-' {MINUS}
 | '*' {TIMES}
 | '/' {DIV}
+| "cast" {CAST}
 | "extern" {EXTERN}
 | "of" {OF}
 | "type" {TYPE}

@@ -130,6 +130,7 @@ functor
       let iter = IntMap.iter
       let filter = IntMap.filter
       let fold = IntMap.fold
+      let cardinal = IntMap.cardinal
       let insert block =
         match block with
         | Entry, _ -> IntMap.add entry_uid block

@@ -24,16 +24,17 @@ let compile_shared lower_isa program =
   let rec round (module Dom : Dominator.S with type label = Normalize.Cfg.label)
       args cfg =
     let cfg, changed = Deadcode.M.deadcode cfg in
-    let cfg, changed' =
+    let cfg, recalculate_dominators, changed' =
       let block_args = Constprop.block_args cfg in
-      Constprop.constprop block_args args cfg
+      let cfg', changed = Constprop.constprop block_args args cfg in
+      (cfg', Normalize.Cfg.Blocks.(cardinal cfg' <> cardinal cfg), changed)
     in
-    let cfg, recalculate_dominators = Constprop.remove_empty_blocks cfg in
+    let cfg, recalculate_dominators' = Constprop.remove_empty_blocks cfg in
     (* Avoid recalculating dominators unless the previous passes changed it
        Dominators are currently used only at the block level, so only deleting
        blocks will require a recalculation. *)
     let dom =
-      if recalculate_dominators then
+      if recalculate_dominators || recalculate_dominators' then
         let extra = Normalize.Cfg.precalculate_edges cfg in
         let module Extra = (val extra) in
         let module Dom = Dominator.Make (Normalize.Cfg) (Extra) in
@@ -55,7 +56,9 @@ let compile_shared lower_isa program =
     let live = Construct.calc_live cfg in
     let cfg = Construct.insert_phis_pruned live (module Dom) a_orig cfg in
     let cfg = Construct.rename_variables (module Dom) cfg in
-    let args = List.map (fun (typ, arg) -> (typ, (arg, 0))) args in
+    let args =
+      List.map (fun (typ, arg) -> (Normalize.convert_type typ, (arg, 0))) args
+    in
     Format.printf "===================================\n";
     Format.printf "%s's initial cfg:\n" f;
     Format.printf "===================================\n";
@@ -81,6 +84,11 @@ let compile_shared lower_isa program =
     Format.printf "%s's cfg after undag:\n" f;
     Format.printf "===================================\n";
     Format.printf "%a\n" Undag.Writer.pp_graph cfg;
+    let ret =
+      match ret with
+      | TVoid -> None
+      | typ -> Some (Normalize.convert_type typ, (f, 0))
+    in
     lower_isa ~f ~args ~ret ~cfg
   in
   let lower_decl = function
@@ -158,6 +166,11 @@ module X86 = struct
         let reg_class = X86.Target.Float
         module Target = X86.Target
       end in
+      Logs.set_reporter
+      @@ Logs.format_reporter
+           ~pp_header:(fun fmt (level, _) ->
+             Format.fprintf fmt "%a %s spill> " Logs.pp_level level f)
+           ();
       let module X86SpillInt = Spill.X86 (IntRegClass) in
       let module X86SpillFloat = Spill.X86 (FloatRegClass) in
       let int_args = List.filter X86SpillInt.Matches.matches args in
@@ -172,6 +185,11 @@ module X86 = struct
       Format.printf "%s after spilling:\n" f;
       Format.printf "===================================\n";
       Format.printf "%a\n" X86.Printer.pp_graph cfg;
+      Logs.set_reporter
+      @@ Logs.format_reporter
+           ~pp_header:(fun fmt (level, _) ->
+             Format.fprintf fmt "%a %s regalloc> " Logs.pp_level level f)
+           ();
       let int_regs =
         X86.Regs.int_regs
         |> List.filter_map (fun ((_, _, _, reg) as r) ->
@@ -254,6 +272,11 @@ module Arm = struct
         let reg_class = Arm.Target.Float
         module Target = Arm.Target
       end in
+      Logs.set_reporter
+      @@ Logs.format_reporter
+           ~pp_header:(fun fmt (level, _) ->
+             Format.fprintf fmt "%a %s spill> " Logs.pp_level level f)
+           ();
       let module ArmSpillInt = Spill.Arm (IntRegClass) in
       let module ArmSpillFloat = Spill.Arm (FloatRegClass) in
       let int_args = List.filter ArmSpillInt.Matches.matches args in
@@ -268,6 +291,11 @@ module Arm = struct
       Format.printf "%s after spilling:\n" f;
       Format.printf "===================================\n";
       Format.printf "%a\n" Arm.Printer.pp_graph cfg;
+      Logs.set_reporter
+      @@ Logs.format_reporter
+           ~pp_header:(fun fmt (level, _) ->
+             Format.fprintf fmt "%a %s regalloc> " Logs.pp_level level f)
+           ();
       let int_regs =
         Arm.Regs.int_regs
         |> List.filter_map (fun ((_, _, _, reg) as r) ->

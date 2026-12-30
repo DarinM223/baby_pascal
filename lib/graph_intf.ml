@@ -157,6 +157,7 @@ module type S = sig
     val iter : (uid -> block -> unit) -> graph -> unit
     val filter : (uid -> block -> bool) -> graph -> graph
     val fold : (uid -> block -> 'a -> 'a) -> graph -> 'a -> 'a
+    val cardinal : graph -> int
     val insert : block -> graph -> graph
     val union : graph -> graph -> graph
   end
