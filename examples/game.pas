@@ -32,6 +32,10 @@ type
     rot: single; // rotation in degrees
   end;
 
+  TChar = char;
+  PChar = ^char;
+  PVoid = ^void;
+
 extern var printChar : (char): void;
 extern var printInteger : (int32): void;
 extern var printSingle : (single): void;
@@ -118,8 +122,8 @@ end
 function Itoa(number: int64): ^char;
 begin
   var len : int64 := NumDigits(number);
-  var str : ^char := cast(^char, malloc(len + 1));
-  var index : ^char := str + cast(^char, len);
+  var str : ^char := PChar(malloc(len + 1));
+  var index : ^char := str + PChar(len);
   index^ := '\x00';
   if number = 0 then begin
     str^ := '0';
@@ -127,9 +131,9 @@ begin
   else begin
     while number <> 0 do begin
       // TODO: add modulo operation
-      var digit : char := cast(char, 48 + number - (number / 10) * 10);
+      var digit : char := TChar(48 + number - (number / 10) * 10);
       len := len - 1;
-      index := str + cast(^char, len);
+      index := str + PChar(len);
       index^ := digit;
       number := number / 10;
     end;
@@ -225,7 +229,7 @@ begin
     DrawText(@"Score: ", 20, 20, 30, LIGHTGRAY);
     var scoreText : ^char := Itoa(score);
     DrawText(scoreText, 130, 20, 30, LIGHTGRAY);
-    free(cast(^void, scoreText));
+    free(PVoid(scoreText));
     DrawTexturePro(playerSprite, playerSpriteRect, playerRect, origin, 0.0, RAYWHITE);
     if gameOver then
     begin

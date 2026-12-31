@@ -2,7 +2,7 @@
 %token PLUS MINUS TIMES DIV MOD NOT AND OR LT LE GT GE LSL LSR ASR
 %token VAR TYPE
 %token TRUE FALSE
-%token FUNCTION PROCEDURE BEGIN END IF THEN ELSE WHILE DO ALLOCA OF EXTERN CAST
+%token FUNCTION PROCEDURE BEGIN END IF THEN ELSE WHILE DO ALLOCA OF EXTERN
 %token INT64 INT32 INT16 BOOLEAN VOID SINGLE DOUBLE CHAR ARRAY
 %token<string> IDENT
 %token<string> STRING
@@ -130,7 +130,6 @@ rvalue:
 | e = expr {`Exp e}
 
 expr:
-| CAST LPAREN t = typ COMMA e = expr RPAREN {Ast.Cast(t, e)}
 | LPAREN e = expr RPAREN {e}
 | ATSIGN e = expr {Ast.Addrof e}
 | e = expr EXPONENT {Ast.Deref e}
@@ -161,7 +160,12 @@ expr:
 | lhs = expr ASR rhs = expr {Ast.Bop (SShr, lhs, rhs)}
 | lhs = expr AND rhs = expr {Ast.Bop (And, lhs, rhs)}
 | lhs = expr OR rhs = expr {Ast.Bop (Or, lhs, rhs)}
-| f = IDENT LPAREN exprs = separated_list(COMMA, expr) RPAREN {Ast.Call (f, exprs)}
+| id = IDENT LPAREN exprs = separated_list(COMMA, expr) RPAREN
+  {
+  match (Ast.(SymbolTable.find_opt alias_table id), exprs) with
+  | Some typ, [expr] -> Ast.Cast (typ, expr)
+  | _ -> Ast.Call (id, exprs)
+  }
 | v = IDENT {Ast.Var v}
 | TRUE {Ast.Bool true}
 | FALSE {Ast.Bool false}

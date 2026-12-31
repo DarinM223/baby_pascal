@@ -49,7 +49,6 @@ rule token = parse
 | '*' {TIMES}
 | '/' {DIV}
 | '%' {MOD}
-| "cast" {CAST}
 | "extern" {EXTERN}
 | "of" {OF}
 | "type" {TYPE}
