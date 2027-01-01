@@ -346,6 +346,8 @@ module Select = struct
       let dest = assign_vreg dest_class dest in
       let* src = translate_operand src in
       mov ~dest ~src @> k dest
+    | Undag.Target.Uop (_, Neg, _) ->
+      failwith "Negation should have been transformed to subtraction"
     | Undag.Target.Uop (dest, Not, src) ->
       let src_class = reg_class_of_operand src in
       let src_width = width_of_operand src in

@@ -124,9 +124,17 @@ let rec check_expr ?(inside_selector = false) genv venv fenv = function
   | Array (init_expr, size) ->
     let init_expr = check_expr genv venv fenv init_expr in
     (TArray (fst init_expr, 0, size), Array (init_expr, size))
-  | Uop (uop, e) ->
+  | Uop (Neg, e) ->
+    begin match fst (check_expr genv venv fenv e) with
+    | TSingle | TDouble -> check_expr genv venv fenv (Bop (Sub, Double 0.0, e))
+    | TInteger64 | TInteger32 | TInteger16 ->
+      check_expr genv venv fenv (Bop (Sub, Int 0L, e))
+    | typ ->
+      failwith @@ Format.asprintf "Invalid type for negation: %a" pp_typ typ
+    end
+  | Uop (Not, e) ->
     let ((typ, _) as e) = check_expr genv venv fenv e in
-    (typ, Uop (uop, e))
+    (typ, Uop (Not, e))
   | Bop (bop, l, r) ->
     let ((l_typ, _) as l_expr) = check_expr genv venv fenv l in
     let ((r_typ, _) as r_expr) = check_expr genv venv fenv r in

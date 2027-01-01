@@ -325,6 +325,8 @@ module Select = struct
       let dest = assign_vreg dest_class dest in
       let* src = translate_operand src in
       mov ~dest ~src @> k dest
+    | Undag.Target.Uop (_, Neg, _) ->
+      failwith "Negation should have been transformed to subtraction"
     (* todo: could be done if we could statically check if a Not is for an integer or boolean *)
     (* | Undag.Target.Uop (dest, Not, src) ->
       let open Target in

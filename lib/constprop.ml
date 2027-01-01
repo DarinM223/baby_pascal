@@ -134,26 +134,27 @@ let rec remove_consecutive_duplicates = function
 
 let apply_uop arg = function
   | Ast.Not -> if arg <> 0L then 0L else 1L
+  | Neg -> CCInt64.neg arg
 
 let apply_bop l r =
   let open CCInt64 in
   function
   | Ast.Add -> l + r
-  | Ast.Sub -> l - r
-  | Ast.Mul -> l * r
-  | Ast.Shl -> shift_left l (to_int r)
-  | Ast.UShr -> shift_right_logical l (to_int r)
-  | Ast.SShr -> shift_right l (to_int r)
-  | Ast.Div -> l / r
-  | Ast.Mod -> l mod r
-  | Ast.And -> logand l r
-  | Ast.Or -> logor l r
-  | Ast.Eq -> if l = r then 1L else 0L
-  | Ast.Neq -> if l = r then 0L else 1L
-  | Ast.Lt -> if l < r then 1L else 0L
-  | Ast.Le -> if l <= r then 1L else 0L
-  | Ast.Gt -> if l > r then 1L else 0L
-  | Ast.Ge -> if l >= r then 1L else 0L
+  | Sub -> l - r
+  | Mul -> l * r
+  | Shl -> shift_left l (to_int r)
+  | UShr -> shift_right_logical l (to_int r)
+  | SShr -> shift_right l (to_int r)
+  | Div -> l / r
+  | Mod -> l mod r
+  | And -> logand l r
+  | Or -> logor l r
+  | Eq -> if l = r then 1L else 0L
+  | Neq -> if l = r then 0L else 1L
+  | Lt -> if l < r then 1L else 0L
+  | Le -> if l <= r then 1L else 0L
+  | Gt -> if l > r then 1L else 0L
+  | Ge -> if l >= r then 1L else 0L
 
 let apply_cond l r = function
   | Graph.Cond.LT -> l < r

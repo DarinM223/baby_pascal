@@ -144,6 +144,7 @@ expr:
   }
 | lhs = expr DOT rhs = IDENT {Ast.RecordField (lhs, rhs)}
 | NOT e = expr {Ast.Uop (Not, e)}
+| MINUS e = expr {Ast.Uop (Neg, e)}
 | lhs = expr EQUALS rhs = expr {Ast.Bop (Eq, lhs, rhs)}
 | lhs = expr NEQUALS rhs = expr {Ast.Bop (Neq, lhs, rhs)}
 | lhs = expr GT rhs = expr {Ast.Bop (Gt, lhs, rhs)}

@@ -130,8 +130,7 @@ begin
   end
   else begin
     while number <> 0 do begin
-      // TODO: add modulo operation
-      var digit : char := TChar(48 + number - (number / 10) * 10);
+      var digit : char := TChar(48 + number % 10);
       len := len - 1;
       index := str + PChar(len);
       index^ := digit;
@@ -150,13 +149,13 @@ begin
     if IsKeyDown(KEY_LEFT) then begin
       playerRect.x := playerRect.x - 13.0;
       if playerSpriteRect.width < 0.0 then begin
-        playerSpriteRect.width := 0.0 - playerSpriteRect.width;
+        playerSpriteRect.width := -playerSpriteRect.width;
       end;
     end;
     if IsKeyDown(KEY_RIGHT) then begin
       playerRect.x := playerRect.x + 13.0;
       if playerSpriteRect.width > 0.0 then begin
-        playerSpriteRect.width := 0.0 - playerSpriteRect.width;
+        playerSpriteRect.width := -playerSpriteRect.width;
       end;
     end;
     var i : int64 := 0;
@@ -173,7 +172,7 @@ begin
           itemSpeed := itemSpeed + 1.0 / 10.0;
         score := score + 10;
         itemPositions[i].x := randomFloat(0.0, width_float - 20.0);
-        itemPositions[i].y := 0.0 - 300.0;
+        itemPositions[i].y := -300.0;
         printString(@"Respawning to x: ");
         printSingle(itemPositions[i].x);
         printString(@" and y: ");
@@ -197,7 +196,7 @@ begin
     while i < 5 do
     begin
       itemPositions[i].x := randomFloat(0.0, width_float - 20.0);
-      itemPositions[i].y := 0.0 - 300.0;
+      itemPositions[i].y := -300.0;
       i := i + 1;
     end;
   end;
@@ -297,7 +296,7 @@ begin
   while i < 5 do
   begin
     itemPositions[i].x := randomFloat(0.0, width_float - 20.0);
-    itemPositions[i].y := 0.0 - 300.0;
+    itemPositions[i].y := -300.0;
     i := i + 1;
   end;
   itemSpeed := 0.0;

@@ -41,9 +41,13 @@ let rec pp_typ fmt = function
   | TArray (typ, min_bound, max_bound) ->
     Format.fprintf fmt "array[%d..%d] of %a" min_bound max_bound pp_typ typ
 
-type uop = Not [@@deriving eq]
+type uop =
+  | Not
+  | Neg
+[@@deriving eq]
 let pp_uop fmt = function
   | Not -> Format.fprintf fmt "!"
+  | Neg -> Format.fprintf fmt "-"
 
 type bop =
   | Add
