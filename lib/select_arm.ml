@@ -275,7 +275,9 @@ module Select = struct
     let rec translate_operand :
         Undag.Target.operand -> (Target.operand -> 'a) -> 'a = function
       | Undag.Target.Instr src -> select state src
-      | Undag.Target.Const i -> fun k -> k (Target.Imm i)
+      | Undag.Target.Const i ->
+        (* todo: load 64 bit integer immediates differently *)
+        fun k -> k (Target.Imm (Int64.to_int i))
       | Undag.Target.Reg (_, r) ->
         fun k ->
           begin try k (NameHashtbl.find mapping r)
@@ -323,6 +325,8 @@ module Select = struct
       let dest = assign_vreg dest_class dest in
       let* src = translate_operand src in
       mov ~dest ~src @> k dest
+    | Undag.Target.Uop (_, Neg, _) ->
+      failwith "Negation should have been transformed to subtraction"
     (* todo: could be done if we could statically check if a Not is for an integer or boolean *)
     (* | Undag.Target.Uop (dest, Not, src) ->
       let open Target in
@@ -369,22 +373,42 @@ module Select = struct
                    dests)
       in
       begin match (src1_class, bop) with
-      | Int, Ast.Add -> mk_bop "add"
-      | Float, Ast.Add -> mk_bop "fadd"
-      | Int, Ast.Sub -> mk_bop "sub"
-      | Float, Ast.Sub -> mk_bop "fsub"
-      | Int, Ast.Mul -> mk_bop "mul"
-      | Float, Ast.Mul -> mk_bop "fmul"
-      | Int, Ast.Div -> mk_bop "sdiv" (* signed because we used idiv in X86 *)
-      | Float, Ast.Div -> mk_bop "fdiv"
-      | Int, Ast.Eq -> reuse_cond (instr_of_cond Eq)
-      | Int, Ast.Neq -> reuse_cond (instr_of_cond Ne)
-      | Int, Ast.Lt -> reuse_cond (instr_of_cond Lt)
-      | Int, Ast.Le -> reuse_cond (instr_of_cond Le)
-      | Int, Ast.Gt -> reuse_cond (instr_of_cond Gt)
-      | Int, Ast.Ge -> reuse_cond (instr_of_cond Ge)
-      | Int, Ast.And -> mk_bop "and"
-      | Int, Ast.Or -> mk_bop "orr"
+      | Int, Add -> mk_bop "add"
+      | Float, Add -> mk_bop "fadd"
+      | Int, Sub -> mk_bop "sub"
+      | Float, Sub -> mk_bop "fsub"
+      | Int, Mul -> mk_bop "mul"
+      | Float, Mul -> mk_bop "fmul"
+      | Int, Shl -> mk_bop "lsl"
+      | Int, UShr -> mk_bop "lsr"
+      | Int, SShr -> mk_bop "asr"
+      | Int, Div -> mk_bop "sdiv" (* signed because we used idiv in X86 *)
+      | Float, Div -> mk_bop "fdiv"
+      | Int, Mod ->
+        (* x2 = x0 / x1
+           x2 = x0 - (x2 * x1) *)
+        let tmp1 = Reg (state.fresh_vreg Int src1_width) in
+        instr "sdiv" ~defs:[ tmp1 ] ~uses:[ src1; src2 ]
+        @> instr "msub" ~defs:[ reuse_op tmp1 dest ] ~uses:[ tmp1; src2; src1 ]
+        @> k dest
+      | Float, Mod ->
+        (* d2 = d0 / d1
+           d2 = trunc(d2)
+           d2 = d0 - (d2 * d1) *)
+        let tmp1 = Reg (state.fresh_vreg Float src1_width) in
+        let tmp2 = Reg (state.fresh_vreg Float src1_width) in
+        instr "fdiv" ~defs:[ tmp1 ] ~uses:[ src1; src2 ]
+        @> instr "frintz" ~defs:[ reuse_op tmp1 tmp2 ] ~uses:[ tmp1 ]
+        @> instr "fmsub" ~defs:[ reuse_op tmp2 dest ] ~uses:[ tmp2; src2; src1 ]
+        @> k dest
+      | Int, Eq -> reuse_cond (instr_of_cond Eq)
+      | Int, Neq -> reuse_cond (instr_of_cond Ne)
+      | Int, Lt -> reuse_cond (instr_of_cond Lt)
+      | Int, Le -> reuse_cond (instr_of_cond Le)
+      | Int, Gt -> reuse_cond (instr_of_cond Gt)
+      | Int, Ge -> reuse_cond (instr_of_cond Ge)
+      | Int, And -> mk_bop "and"
+      | Int, Or -> mk_bop "orr"
       | Float, op ->
         failwith
         @@ Format.asprintf "Floating point operator for %a not implemented yet"

@@ -41,15 +41,23 @@ let rec pp_typ fmt = function
   | TArray (typ, min_bound, max_bound) ->
     Format.fprintf fmt "array[%d..%d] of %a" min_bound max_bound pp_typ typ
 
-type uop = Not [@@deriving eq]
+type uop =
+  | Not
+  | Neg
+[@@deriving eq]
 let pp_uop fmt = function
   | Not -> Format.fprintf fmt "!"
+  | Neg -> Format.fprintf fmt "-"
 
 type bop =
   | Add
   | Sub
   | Mul
   | Div
+  | Mod
+  | Shl  (** Left shift *)
+  | UShr  (** Unsigned right shift *)
+  | SShr  (** Signed right shift*)
   | And
   | Or
   | Eq
@@ -65,6 +73,10 @@ let pp_bop fmt = function
   | Sub -> Format.fprintf fmt "-"
   | Mul -> Format.fprintf fmt "*"
   | Div -> Format.fprintf fmt "/"
+  | Mod -> Format.fprintf fmt "%%"
+  | Shl -> Format.fprintf fmt "<<"
+  | UShr -> Format.fprintf fmt ">>"
+  | SShr -> Format.fprintf fmt ">>>"
   | And -> Format.fprintf fmt "&&"
   | Or -> Format.fprintf fmt "||"
   | Eq -> Format.fprintf fmt "=="
@@ -79,7 +91,7 @@ module Make (T : sig
 end) =
 struct
   type expr' =
-    | Int of int
+    | Int of int64
     | Bool of bool
     | Double of float
     | Char of char

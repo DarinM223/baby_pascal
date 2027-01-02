@@ -195,9 +195,9 @@ let test_loops () =
   movq ($STACK_SIZE - 16)(%rsp), %33any
   movq %32any, $0
   jmp label1(%41any)
-label1(local=false)(50any):
+label1(local=false)(%50any):
   jl label3(%50any), label2(%50any), %35any, %34any
-label2(local=false)(51any):
+label2(local=false)(%51any):
   addq %52any, %34any, %35any
   subq %53any, %52any, %34any
   mulq %54any, %36any, %51any, %37any
@@ -206,20 +206,20 @@ label2(local=false)(51any):
   addq %57any, %53any, %55any
   addq %58any, %57any, %56any, %54any
   jmp label1(%58any)
-label3(local=false)(59any):
+label3(local=false)(%59any):
   movq %71any, ($STACK_SIZE - 16)(%rsp)
   movq %72any, ($STACK_SIZE - 8)(%rsp)
   jmp label4(%49any)
-label4(local=false)(60any):
+label4(local=false)(%60any):
   jl label6(%60any), label5(%60any), %43any, %42any
-label5(local=false)(61any):
+label5(local=false)(%61any):
   addq %62any, %42any, %43any
   subq %63any, %62any, %44any
   mulq %64any, %63any, %45any
   addq %65any, %64any, %46any
   subq %66any, %65any, %47any, %48any, %61any
   jmp label4(%66any)
-label6(local=false)(67any):
+label6(local=false)(%67any):
   addq %68any, %32any, %33any
   addq %69any, %59any, %68any
   addq %70any, %67any, %69any
@@ -272,9 +272,9 @@ label6(local=false)(67any):
   movq ($STACK_SIZE - 16)(%rsp), %33any
   movq %32any, $0
   jmp label1(%41any)
-label1(local=false)(50any):
+label1(local=false)(%50any):
   jl label3(%50any), label2(%50any), %35any, %34any
-label2(local=false)(51any):
+label2(local=false)(%51any):
   addq %52any, %34any, %35any
   subq %53any, %52any, %34any
   mulq %54any, %36any, %51any, %37any
@@ -283,20 +283,20 @@ label2(local=false)(51any):
   addq %57any, %53any, %55any
   addq %58any, %57any, %56any, %54any
   jmp label1(%58any)
-label3(local=false)(59any):
+label3(local=false)(%59any):
   movq %71any, ($STACK_SIZE - 16)(%rsp)
   movq %72any, ($STACK_SIZE - 8)(%rsp)
   jmp label4(%49any)
-label4(local=false)(60any):
+label4(local=false)(%60any):
   jl label6(%60any), label5(%60any), %43any, %42any
-label5(local=false)(61any):
+label5(local=false)(%61any):
   addq %62any, %42any, %43any
   subq %63any, %62any, %44any
   mulq %64any, %63any, %45any
   addq %65any, %64any, %46any
   subq %66any, %65any, %47any, %72any, %61any
   jmp label4(%66any)
-label6(local=false)(67any):
+label6(local=false)(%67any):
   addq %68any, %32any, %71any
   addq %69any, %59any, %68any
   addq %70any, %67any, %69any

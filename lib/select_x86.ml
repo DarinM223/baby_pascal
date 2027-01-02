@@ -304,7 +304,9 @@ module Select = struct
     let rec translate_operand :
         Undag.Target.operand -> (Target.operand -> 'a) -> 'a = function
       | Undag.Target.Instr src -> select state src
-      | Undag.Target.Const i -> fun k -> k (Target.Imm i)
+      | Undag.Target.Const i ->
+        (* todo: load 64 bit integer immediates differently *)
+        fun k -> k (Target.Imm (Int64.to_int i))
       | Undag.Target.Reg (_, r) ->
         fun k ->
           begin try k (NameHashtbl.find mapping r)
@@ -344,6 +346,8 @@ module Select = struct
       let dest = assign_vreg dest_class dest in
       let* src = translate_operand src in
       mov ~dest ~src @> k dest
+    | Undag.Target.Uop (_, Neg, _) ->
+      failwith "Negation should have been transformed to subtraction"
     | Undag.Target.Uop (dest, Not, src) ->
       let src_class = reg_class_of_operand src in
       let src_width = width_of_operand src in
@@ -390,11 +394,11 @@ module Select = struct
                    dests)
       in
       begin match (src1_class, bop) with
-      | Int, Ast.Add -> reuse_bop @@ int_width "add" src1_width
-      | Float, Ast.Add -> reuse_bop @@ float_width "add" src1_width
-      | Int, Ast.Sub -> reuse_bop @@ int_width "sub" src1_width
-      | Float, Ast.Sub -> reuse_bop @@ float_width "sub" src1_width
-      | Int, Ast.Mul ->
+      | Int, Add -> reuse_bop @@ int_width "add" src1_width
+      | Float, Add -> reuse_bop @@ float_width "adds" src1_width
+      | Int, Sub -> reuse_bop @@ int_width "sub" src1_width
+      | Float, Sub -> reuse_bop @@ float_width "subs" src1_width
+      | Int, Mul ->
         let tmp1 = Reg (constrained Regs.rax (fresh_vreg Int src1_width)) in
         let tmp2 = Reg (fresh_vreg Int src1_width) in
         let tmp3 = Reg (constrained Regs.rdx (fresh_vreg Int src1_width)) in
@@ -412,13 +416,17 @@ module Select = struct
              (RegSet.of_list Regs.[ Physical rax; Physical rdx ])
              (pcopy ~dests:[ tmp1 ] ~srcs:[ src1 ])
         @> mul @> mov ~dest ~src:tmp4 @> k dest
-      | Float, Ast.Mul -> reuse_bop @@ float_width "mul" src1_width
-      | Int, Ast.Div ->
+      | Float, Mul -> reuse_bop @@ float_width "muls" src1_width
+      | Int, Shl -> reuse_bop @@ int_width "shl" src1_width
+      | Int, UShr -> reuse_bop @@ int_width "shr" src1_width
+      | Int, SShr -> reuse_bop @@ int_width "asr" src1_width
+      | Int, (Div | Mod) ->
         let tmp1 = Reg (constrained Regs.rax (fresh_vreg Int src1_width)) in
         let tmp2 = Reg (fresh_vreg Int src1_width) in
         let tmp3 = Reg (constrained Regs.rdx (fresh_vreg Int src1_width)) in
         let tmp4 = Reg (constrained Regs.rax (fresh_vreg Int src1_width)) in
         let tmp5 = Reg (constrained Regs.rax (fresh_vreg Int src1_width)) in
+        let tmp6 = Reg (constrained Regs.rdx (fresh_vreg Int src1_width)) in
         (* rax -> rdx:rax *)
         let cqto =
           instr "cqto" ~defs:[] ~uses:[]
@@ -433,16 +441,43 @@ module Select = struct
           |> Target.modify_uses (fun ~uses ~num_hidden ->
               (tmp3 :: tmp4 :: uses, num_hidden + 2))
           |> Target.modify_defs (fun ~defs ~num_hidden ->
-              (tmp5 :: defs, num_hidden + 1))
+              (tmp5 :: tmp6 :: defs, num_hidden + 2))
         in
         (* Clobbers rax and rdx because of the cqto instruction *)
         mov ~dest:tmp2 ~src:src2
         @> with_clobber_regs
              (RegSet.of_list Regs.[ Physical rax; Physical rdx ])
              (pcopy ~dests:[ tmp1 ] ~srcs:[ src1 ])
-        @> cqto @> div @> mov ~dest ~src:tmp5 @> k dest
-      | Float, Ast.Div -> reuse_bop @@ float_width "div" src1_width
-      | Int, Ast.And ->
+        @> cqto @> div
+        @> mov ~dest ~src:(if bop = Div then tmp5 else tmp6)
+        @> k dest
+      | Float, Div -> reuse_bop @@ float_width "divs" src1_width
+      | Float, Mod ->
+        (* given xmm0 = x, xmm1 = y:
+           movaps  xmm2, xmm0    // Copy x to xmm2
+           divss   xmm2, xmm1    // xmm2 = x / y
+           roundss xmm2, xmm2, 3 // xmm2 = trunc(x / y) (Mode 3 = truncate)
+           mulss   xmm2, xmm1    // xmm2 = trunc(x / y) * y
+           subss   xmm0, xmm2    // xmm0 = x - (trunc(x / y) * y) *)
+        let tmp0 = Reg (fresh_vreg Float src1_width) in
+        let tmp1 = Reg (fresh_vreg Float src1_width) in
+        let tmp2 = Reg (fresh_vreg Float src1_width) in
+        let tmp3 = Reg (fresh_vreg Float src1_width) in
+        let tmp4 = Reg (fresh_vreg Float src1_width) in
+        instr (float_width "movap" src1_width) ~defs:[ tmp0 ] ~uses:[ src1 ]
+        @> instr (float_width "movap" src1_width) ~defs:[ tmp1 ] ~uses:[ src1 ]
+        @> reuse_instr tmp1 tmp2
+             (instr (float_width "divs" src1_width) ~defs:[] ~uses:[ src2 ])
+        @> instr
+             (float_width "rounds" src1_width)
+             ~defs:[ reuse_op tmp2 tmp3 ]
+             ~uses:[ Imm 3; tmp2 ]
+        @> reuse_instr tmp3 tmp4
+             (instr (float_width "muls" src1_width) ~defs:[] ~uses:[ src2 ])
+        @> reuse_instr tmp0 dest
+             (instr (float_width "subs" src1_width) ~defs:[] ~uses:[ tmp4 ])
+        @> k dest
+      | Int, And ->
         (* todo: change to use bitwise and since we use that in value numbering *)
         let tmp = Reg (fresh_vreg Int src1_width) in
         mov ~dest:tmp ~src:src1
@@ -450,7 +485,7 @@ module Select = struct
         @> reuse_instr tmp dest
              (instr (int_width "cmovnz" src1_width) ~defs:[] ~uses:[ src2 ])
         @> k dest
-      | Int, Ast.Or ->
+      | Int, Or ->
         (* todo: change to use bitwise or since we use that in value numbering *)
         let tmp = Reg (fresh_vreg Int src1_width) in
         mov ~dest:tmp ~src:src1
@@ -458,12 +493,12 @@ module Select = struct
         @> reuse_instr tmp dest
              (instr (int_width "cmovz" src1_width) ~defs:[] ~uses:[ src2 ])
         @> k dest
-      | Int, Ast.Eq -> reuse_cond (instr_of_cond "setz")
-      | Int, Ast.Neq -> reuse_cond (instr_of_cond "setnz")
-      | Int, Ast.Lt -> reuse_cond (instr_of_cond "setl")
-      | Int, Ast.Le -> reuse_cond (instr_of_cond "setle")
-      | Int, Ast.Gt -> reuse_cond (instr_of_cond "setg")
-      | Int, Ast.Ge -> reuse_cond (instr_of_cond "setge")
+      | Int, Eq -> reuse_cond (instr_of_cond "setz")
+      | Int, Neq -> reuse_cond (instr_of_cond "setnz")
+      | Int, Lt -> reuse_cond (instr_of_cond "setl")
+      | Int, Le -> reuse_cond (instr_of_cond "setle")
+      | Int, Gt -> reuse_cond (instr_of_cond "setg")
+      | Int, Ge -> reuse_cond (instr_of_cond "setge")
       | Float, op ->
         failwith
         @@ Format.asprintf "Floating point operator for %a not implemented yet"
@@ -1125,7 +1160,7 @@ let%expect_test "Fibonacci code generation" =
     {|
       pcopy [(%33any, %32(%rdi))]
       jle label2, label3, %33any, $1
-    label1(local=false)(96any):
+    label1(local=false)(%96any):
       pcopy [(%97(%rax), %96any)]
       ret %97(%rax)
     label2(local=false)():
@@ -1160,12 +1195,12 @@ let%expect_test "Nested loops code generation" =
       jmp label6
     label1(local=false)():
       exit
-    label2(local=false)(33any):
+    label2(local=false)(%33any):
       jl label3, label1, %33any, $100
     label3(local=false)():
       movq %34any, %33any
       jmp label4(%33any, %34any)
-    label4(local=false)(35any, 36any):
+    label4(local=false)(%35any, %36any):
       jl label5, label2(%35any), %36any, $100
     label5(local=false)():
       movq %39any, %35any
@@ -1201,6 +1236,6 @@ let%expect_test "CBranch with both labels the same with different arguments" =
       cmove %39any, %34any
       cmove %40any, %33any
       jmp label2(%38any, %39any, %40any)
-    label2(local=false)(41any, 42any, 43any):
+    label2(local=false)(%41any, %42any, %43any):
       exit
   |}]

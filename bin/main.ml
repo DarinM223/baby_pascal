@@ -36,13 +36,19 @@ let process_file filename =
     end
   | None -> Format.printf "Error parsing file\n"
 let () =
-  let debug =
+  let log_level =
     match Sys.getenv_opt "DEBUG" with
-    | Some s when String.trim s = "1" -> true
-    | _ -> false
+    | Some s when String.trim s = "1" -> Some Logs.Debug
+    | _ ->
+      begin match Sys.getenv_opt "INFO" with
+      | Some s when String.trim s = "1" -> Some Logs.Info
+      | _ -> None
+      end
   in
-  if debug then begin
-    Logs.set_reporter (Logs_fmt.reporter ());
-    Logs.set_level (Some Logs.Debug)
+  begin match log_level with
+  | Some level ->
+    Logs.set_reporter (Logs.format_reporter ~pp_header:Compile.pp_toplevel ());
+    Logs.set_level (Some level)
+  | None -> ()
   end;
   List.iter process_file !input_files

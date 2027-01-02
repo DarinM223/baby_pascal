@@ -9,18 +9,18 @@ let nested_loops_ast =
   let open Ast in
   Group
     [
-      Assign (Var "i", Int 0);
+      Assign (Var "i", Int 0L);
       While
-        ( Bop (Lt, Var "i", Int 100),
+        ( Bop (Lt, Var "i", Int 100L),
           Group
             [
               Assign (Var "j", Var "i");
               While
-                ( Bop (Lt, Var "j", Int 100),
+                ( Bop (Lt, Var "j", Int 100L),
                   Group
                     [
-                      Assign (Var "j", Bop (Add, Var "j", Int 1));
-                      Assign (Var "i", Bop (Add, Var "i", Int 1));
+                      Assign (Var "j", Bop (Add, Var "j", Int 1L));
+                      Assign (Var "i", Bop (Add, Var "i", Int 1L));
                     ] );
             ] );
     ]
@@ -34,7 +34,7 @@ let nested_loops =
           ( Cfg.Instruction
               (Target.Assign
                  ( Normalize.Target.Operand.Reg (TInteger64, name "i"),
-                   Normalize.Target.Operand.Const 0 )),
+                   Normalize.Target.Operand.Const 0L )),
             Cfg.Last
               (Cfg.Branch (Target.Goto ((6, "label6"), []), (6, "label6"))) ) );
       ( Cfg.Label ((1, "label1"), { Cfg.local = false; args = [] }),
@@ -44,7 +44,7 @@ let nested_loops =
           (Cfg.CBranch
              ( Target.Cbranch
                  ( Normalize.Target.Operand.Reg (TInteger64, name "i"),
-                   Normalize.Target.Operand.Const 100,
+                   Normalize.Target.Operand.Const 100L,
                    LT,
                    (3, "label3"),
                    [],
@@ -65,7 +65,7 @@ let nested_loops =
           (Cfg.CBranch
              ( Target.Cbranch
                  ( Normalize.Target.Operand.Reg (TInteger64, name "j"),
-                   Normalize.Target.Operand.Const 100,
+                   Normalize.Target.Operand.Const 100L,
                    LT,
                    (5, "label5"),
                    [],
@@ -80,7 +80,7 @@ let nested_loops =
                  ( Normalize.Target.Operand.Reg (TInteger64, name "tmp1"),
                    Ast.Add,
                    Normalize.Target.Operand.Reg (TInteger64, name "j"),
-                   Normalize.Target.Operand.Const 1 )),
+                   Normalize.Target.Operand.Const 1L )),
             Cfg.Tail
               ( Cfg.Instruction
                   (Target.Assign
@@ -92,7 +92,7 @@ let nested_loops =
                          ( Normalize.Target.Operand.Reg (TInteger64, name "tmp0"),
                            Ast.Add,
                            Normalize.Target.Operand.Reg (TInteger64, name "i"),
-                           Normalize.Target.Operand.Const 1 )),
+                           Normalize.Target.Operand.Const 1L )),
                     Cfg.Tail
                       ( Cfg.Instruction
                           (Target.Assign
@@ -117,15 +117,15 @@ let cbranch_same_label =
     [
       ( Cfg.Entry,
         Cfg.Tail
-          ( Cfg.Instruction (Target.assign ~dest:(reg "a") ~src:(Const 0)),
+          ( Cfg.Instruction (Target.assign ~dest:(reg "a") ~src:(Const 0L)),
             Cfg.Tail
-              ( Cfg.Instruction (Target.assign ~dest:(reg "b") ~src:(Const 1)),
+              ( Cfg.Instruction (Target.assign ~dest:(reg "b") ~src:(Const 1L)),
                 Cfg.Tail
                   ( Cfg.Instruction
-                      (Target.assign ~dest:(reg "c") ~src:(Const 2)),
+                      (Target.assign ~dest:(reg "c") ~src:(Const 2L)),
                     Cfg.Tail
                       ( Cfg.Instruction
-                          (Target.assign ~dest:(reg "d") ~src:(Const 3)),
+                          (Target.assign ~dest:(reg "d") ~src:(Const 3L)),
                         Cfg.Last
                           (Cfg.Branch
                              (Target.Goto ((1, "label1"), []), (1, "label1")))
@@ -136,9 +136,9 @@ let cbranch_same_label =
              ( Target.cbranch
                  ~args:[ reg "a"; reg "b" ]
                  Graph.Cond.EQ (2, "label2")
-                 [ Const 1; reg "b"; reg "c" ]
+                 [ Const 1L; reg "b"; reg "c" ]
                  (2, "label2")
-                 [ reg "a"; Const 2; reg "d" ],
+                 [ reg "a"; Const 2L; reg "d" ],
                (2, "label2"),
                (2, "label2") )) );
       ( Cfg.Label
@@ -153,14 +153,14 @@ let fibonacci_ast =
   let fibonacci fn v =
     let open Ast in
     If
-      ( Bop (Le, Var v, Int 1),
+      ( Bop (Le, Var v, Int 1L),
         Assign (Var fn, Var v),
         Assign
           ( Var fn,
             Bop
               ( Add,
-                Call (fn, [ Bop (Sub, Var v, Int 1) ]),
-                Call (fn, [ Bop (Sub, Var v, Int 2) ]) ) ) )
+                Call (fn, [ Bop (Sub, Var v, Int 1L) ]),
+                Call (fn, [ Bop (Sub, Var v, Int 2L) ]) ) ) )
   in
   fibonacci "fibonacci" "v"
 
@@ -180,7 +180,7 @@ let fibonacci =
           (Cfg.CBranch
              ( Target.Cbranch
                  ( Target.Operand.Reg (TInteger64, name "v"),
-                   Target.Operand.Const 1,
+                   Target.Operand.Const 1L,
                    LE,
                    (2, "label2"),
                    [],
@@ -208,7 +208,7 @@ let fibonacci =
                  ( Target.Operand.Reg (TInteger64, name "tmp0"),
                    Ast.Sub,
                    Target.Operand.Reg (TInteger64, name "v"),
-                   Target.Operand.Const 1 )),
+                   Target.Operand.Const 1L )),
             Cfg.Tail
               ( Cfg.Instruction
                   (Target.Call
@@ -224,7 +224,7 @@ let fibonacci =
                          ( Target.Operand.Reg (TInteger64, name "tmp2"),
                            Ast.Sub,
                            Target.Operand.Reg (TInteger64, name "v"),
-                           Target.Operand.Const 2 )),
+                           Target.Operand.Const 2L )),
                     Cfg.Tail
                       ( Cfg.Instruction
                           (Target.Call

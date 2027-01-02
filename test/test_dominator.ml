@@ -9,9 +9,9 @@ let test_dom () =
     unfocus
     @@ branch (2, "")
     @@ label (2, "")
-    @@ cbranch ~args:[ reg "a"; Const 2 ] EQ ~ifso:(3, "") ~ifnot:(4, "")
+    @@ cbranch ~args:[ reg "a"; Const 2L ] EQ ~ifso:(3, "") ~ifnot:(4, "")
     @@ label (3, "")
-    @@ cbranch ~args:[ reg "b"; Const 1 ] EQ ~ifso:(5, "") ~ifnot:(6, "")
+    @@ cbranch ~args:[ reg "b"; Const 1L ] EQ ~ifso:(5, "") ~ifnot:(6, "")
     @@ label (4, "")
     @@ return ~uses:[]
     @@ label (5, "")

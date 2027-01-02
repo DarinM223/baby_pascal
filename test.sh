@@ -541,3 +541,37 @@ if [ -v AARCH ]; then
     exit 1
   fi
 fi
+
+dune exec compile -- -x86_64 examples/modpow.pas &> /dev/null
+if [ $? -ne 0 ]; then
+    echo "modpow compilation failed"
+    exit 1
+fi
+./build.sh modpow.pas
+./modpow.pas > modpow.pas.test
+if cmp --silent modpow.pas.test examples/modpow.pas.expected; then
+  echo "modpow test succeeded"
+else
+  echo "modpow test failed"
+  echo "Diff:"
+  diff modpow.pas.test examples/modpow.pas.expected
+  exit 1
+fi
+
+if [ -v AARCH ]; then
+  dune exec compile -- -aarch64 examples/modpow.pas &> /dev/null
+  if [ $? -ne 0 ]; then
+      echo "modpow compilation failed"
+      exit 1
+  fi
+  ./build-aarch.sh modpow.pas
+  ./run-aarch.sh modpow.pas > modpow.pas.test
+  if cmp --silent modpow.pas.test examples/modpow.pas.expected; then
+    echo "modpow test succeeded"
+  else
+    echo "modpow test failed"
+    echo "Diff:"
+    diff modpow.pas.test examples/modpow.pas.expected
+    exit 1
+  fi
+fi

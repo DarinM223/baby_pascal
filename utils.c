@@ -1,9 +1,15 @@
 #include <stdio.h>
 #include <stdlib.h>
+#include <stdint.h>
 
 void printInteger(int num)
 {
     printf("%d", num);
+}
+
+void printInteger64(int64_t num)
+{
+    printf("%ld", num);
 }
 
 void printSingle(float num)

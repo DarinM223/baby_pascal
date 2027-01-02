@@ -32,6 +32,10 @@ type
     rot: single; // rotation in degrees
   end;
 
+  TChar = char;
+  PChar = ^char;
+  PVoid = ^void;
+
 extern var printChar : (char): void;
 extern var printInteger : (int32): void;
 extern var printSingle : (single): void;
@@ -118,18 +122,17 @@ end
 function Itoa(number: int64): ^char;
 begin
   var len : int64 := NumDigits(number);
-  var str : ^char := cast(^char, malloc(len + 1));
-  var index : ^char := str + cast(^char, len);
+  var str : ^char := PChar(malloc(len + 1));
+  var index : ^char := str + PChar(len);
   index^ := '\x00';
   if number = 0 then begin
     str^ := '0';
   end
   else begin
     while number <> 0 do begin
-      // TODO: add modulo operation
-      var digit : char := cast(char, 48 + number - (number / 10) * 10);
+      var digit : char := TChar(48 + number % 10);
       len := len - 1;
-      index := str + cast(^char, len);
+      index := str + PChar(len);
       index^ := digit;
       number := number / 10;
     end;
@@ -146,13 +149,13 @@ begin
     if IsKeyDown(KEY_LEFT) then begin
       playerRect.x := playerRect.x - 13.0;
       if playerSpriteRect.width < 0.0 then begin
-        playerSpriteRect.width := 0.0 - playerSpriteRect.width;
+        playerSpriteRect.width := -playerSpriteRect.width;
       end;
     end;
     if IsKeyDown(KEY_RIGHT) then begin
       playerRect.x := playerRect.x + 13.0;
       if playerSpriteRect.width > 0.0 then begin
-        playerSpriteRect.width := 0.0 - playerSpriteRect.width;
+        playerSpriteRect.width := -playerSpriteRect.width;
       end;
     end;
     var i : int64 := 0;
@@ -169,7 +172,7 @@ begin
           itemSpeed := itemSpeed + 1.0 / 10.0;
         score := score + 10;
         itemPositions[i].x := randomFloat(0.0, width_float - 20.0);
-        itemPositions[i].y := 0.0 - 300.0;
+        itemPositions[i].y := -300.0;
         printString(@"Respawning to x: ");
         printSingle(itemPositions[i].x);
         printString(@" and y: ");
@@ -193,7 +196,7 @@ begin
     while i < 5 do
     begin
       itemPositions[i].x := randomFloat(0.0, width_float - 20.0);
-      itemPositions[i].y := 0.0 - 300.0;
+      itemPositions[i].y := -300.0;
       i := i + 1;
     end;
   end;
@@ -225,7 +228,7 @@ begin
     DrawText(@"Score: ", 20, 20, 30, LIGHTGRAY);
     var scoreText : ^char := Itoa(score);
     DrawText(scoreText, 130, 20, 30, LIGHTGRAY);
-    free(cast(^void, scoreText));
+    free(PVoid(scoreText));
     DrawTexturePro(playerSprite, playerSpriteRect, playerRect, origin, 0.0, RAYWHITE);
     if gameOver then
     begin
@@ -293,7 +296,7 @@ begin
   while i < 5 do
   begin
     itemPositions[i].x := randomFloat(0.0, width_float - 20.0);
-    itemPositions[i].y := 0.0 - 300.0;
+    itemPositions[i].y := -300.0;
     i := i + 1;
   end;
   itemSpeed := 0.0;

@@ -1,12 +1,12 @@
 %token SEMI COLON EQUALS NEQUALS ASSIGN LPAREN RPAREN LBRACK RBRACK LBRACE RBRACE COMMA DOT DOTDOT AMPER EXPONENT ATSIGN RECORD
-%token PLUS MINUS TIMES DIV NOT AND OR LT LE GT GE
+%token PLUS MINUS TIMES DIV MOD NOT AND OR LT LE GT GE LSL LSR ASR
 %token VAR TYPE
 %token TRUE FALSE
-%token FUNCTION PROCEDURE BEGIN END IF THEN ELSE WHILE DO ALLOCA OF EXTERN CAST
+%token FUNCTION PROCEDURE BEGIN END IF THEN ELSE WHILE DO ALLOCA OF EXTERN
 %token INT64 INT32 INT16 BOOLEAN VOID SINGLE DOUBLE CHAR ARRAY
 %token<string> IDENT
 %token<string> STRING
-%token<int> INT
+%token<int64> INT
 %token<float> FLOAT
 %token<char> CHAR_LIT
 %token EOF
@@ -14,8 +14,9 @@
 %left AND OR
 %left EQUALS NEQUALS
 %left LT LE GT GE
+%left LSL LSR ASR
 %left PLUS MINUS
-%left TIMES DIV
+%left TIMES DIV MOD
 %nonassoc NOT
 
 %start <Ast.stmt Ast.program> program
@@ -56,7 +57,7 @@ binding:
   {let ids, typ = r in List.map (fun id -> (id, typ)) ids}
 
 array_range:
-| min_bound = INT DOTDOT max_bound = INT {(min_bound, max_bound)}
+| min_bound = INT DOTDOT max_bound = INT {(Int64.to_int min_bound, Int64.to_int max_bound)}
 
 typ:
 | LPAREN params = separated_list(COMMA, typ) RPAREN COLON ret = typ {Ast.TFunction (params, Some ret)}
@@ -125,15 +126,14 @@ lvalue:
 | e = lvalue EXPONENT {Ast.Deref e}
 
 rvalue:
-| ALLOCA i = INT {`Alloca i}
+| ALLOCA i = INT {`Alloca (Int64.to_int i)}
 | e = expr {`Exp e}
 
 expr:
-| CAST LPAREN t = typ COMMA e = expr RPAREN {Ast.Cast(t, e)}
 | LPAREN e = expr RPAREN {e}
 | ATSIGN e = expr {Ast.Addrof e}
 | e = expr EXPONENT {Ast.Deref e}
-| LBRACK init = expr SEMI size = INT RBRACK {Ast.Array (init, size)}
+| LBRACK init = expr SEMI size = INT RBRACK {Ast.Array (init, Int64.to_int size)}
 | lhs = expr LBRACK l = separated_nonempty_list(COMMA, expr) RBRACK
   {
   let rec go e = function
@@ -144,6 +144,7 @@ expr:
   }
 | lhs = expr DOT rhs = IDENT {Ast.RecordField (lhs, rhs)}
 | NOT e = expr {Ast.Uop (Not, e)}
+| MINUS e = expr {Ast.Uop (Neg, e)}
 | lhs = expr EQUALS rhs = expr {Ast.Bop (Eq, lhs, rhs)}
 | lhs = expr NEQUALS rhs = expr {Ast.Bop (Neq, lhs, rhs)}
 | lhs = expr GT rhs = expr {Ast.Bop (Gt, lhs, rhs)}
@@ -152,11 +153,20 @@ expr:
 | lhs = expr LE rhs = expr {Ast.Bop (Le, lhs, rhs)}
 | lhs = expr TIMES rhs = expr {Ast.Bop (Mul, lhs, rhs)}
 | lhs = expr DIV rhs = expr {Ast.Bop (Div, lhs, rhs)}
+| lhs = expr MOD rhs = expr {Ast.Bop (Mod, lhs, rhs)}
 | lhs = expr PLUS rhs = expr {Ast.Bop (Add, lhs, rhs)}
 | lhs = expr MINUS rhs = expr {Ast.Bop (Sub, lhs, rhs)}
+| lhs = expr LSL rhs = expr {Ast.Bop (Shl, lhs, rhs)}
+| lhs = expr LSR rhs = expr {Ast.Bop (UShr, lhs, rhs)}
+| lhs = expr ASR rhs = expr {Ast.Bop (SShr, lhs, rhs)}
 | lhs = expr AND rhs = expr {Ast.Bop (And, lhs, rhs)}
 | lhs = expr OR rhs = expr {Ast.Bop (Or, lhs, rhs)}
-| f = IDENT LPAREN exprs = separated_list(COMMA, expr) RPAREN {Ast.Call (f, exprs)}
+| id = IDENT LPAREN exprs = separated_list(COMMA, expr) RPAREN
+  {
+  match (Ast.(SymbolTable.find_opt alias_table id), exprs) with
+  | Some typ, [expr] -> Ast.Cast (typ, expr)
+  | _ -> Ast.Call (id, exprs)
+  }
 | v = IDENT {Ast.Var v}
 | TRUE {Ast.Bool true}
 | FALSE {Ast.Bool false}

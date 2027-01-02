@@ -16,11 +16,11 @@ let test_figure_19_2 () =
     let open Normalize.Cfg in
     unfocus @@ branch label1 @@ label label1
     @@ instruction (assign ~src:(reg' "x" 0) ~dest:(reg' "b" 1))
-    @@ instruction (assign ~src:(Const 0) ~dest:(reg' "a" 1))
+    @@ instruction (assign ~src:(Const 0L) ~dest:(reg' "a" 1))
     @@ branch label2 @@ label label2
     @@ cbranch
          ~ifnot_args:[ reg' "a" 1 ]
-         ~args:[ reg' "b" 1; Const 4 ]
+         ~args:[ reg' "b" 1; Const 4L ]
          LT ~ifso:label3 ~ifnot:label4
     @@ label label3
     @@ instruction (assign ~src:(reg' "b" 1) ~dest:(reg' "a" 2))
@@ -35,9 +35,11 @@ let test_figure_19_2 () =
     let open Normalize.Cfg in
     unfocus @@ branch label1 @@ label label1
     @@ instruction (assign ~src:(reg' "x" 0) ~dest:(reg' "b" 1))
-    @@ instruction (assign ~src:(Const 0) ~dest:(reg' "a" 1))
+    @@ instruction (assign ~src:(Const 0L) ~dest:(reg' "a" 1))
     @@ branch label2 @@ label label2
-    @@ cbranch ~args:[ reg' "b" 1; Const 4 ] LT ~ifso:label3 ~ifnot:(6, "label6")
+    @@ cbranch
+         ~args:[ reg' "b" 1; Const 4L ]
+         LT ~ifso:label3 ~ifnot:(6, "label6")
     @@ label label3
     @@ instruction (assign ~src:(reg' "b" 1) ~dest:(reg' "a" 2))
     @@ branch ~args:[ reg' "a" 2 ] label4
@@ -70,18 +72,18 @@ let test_figure_19_3 () =
     let open Normalize.Target in
     let open Normalize.Cfg in
     unfocus @@ branch label1 @@ label label1
-    @@ instruction (assign ~src:(Const 0) ~dest:(reg' "a" 1))
+    @@ instruction (assign ~src:(Const 0L) ~dest:(reg' "a" 1))
     @@ branch ~args:[ reg' "c" 0; reg' "b" 0; reg' "a" 1 ] label2
     @@ label ~args:[ name' "c" 1; name' "b" 1; name' "a" 2 ] label2
     @@ instruction
-         (bop Add ~dest:(reg' "b" 2) ~src1:(reg' "a" 2) ~src2:(Const 1))
+         (bop Add ~dest:(reg' "b" 2) ~src1:(reg' "a" 2) ~src2:(Const 1L))
     @@ instruction
          (bop Add ~dest:(reg' "c" 2) ~src1:(reg' "c" 1) ~src2:(reg' "b" 2))
     @@ instruction
-         (bop Mul ~dest:(reg' "a" 3) ~src1:(reg' "b" 2) ~src2:(Const 2))
+         (bop Mul ~dest:(reg' "a" 3) ~src1:(reg' "b" 2) ~src2:(Const 2L))
     @@ cbranch
          ~ifso_args:[ reg' "c" 2; reg' "b" 2; reg' "a" 3 ]
-         ~args:[ reg' "a" 3; Const 10 ]
+         ~args:[ reg' "a" 3; Const 10L ]
          LT ~ifso:label2 ~ifnot:label3
     @@ label label3 @@ exit @@ focus_entry empty
   in
@@ -89,17 +91,17 @@ let test_figure_19_3 () =
     let open Normalize.Target in
     let open Normalize.Cfg in
     unfocus @@ branch label1 @@ label label1
-    @@ instruction (assign ~src:(Const 0) ~dest:(reg' "a" 1))
+    @@ instruction (assign ~src:(Const 0L) ~dest:(reg' "a" 1))
     @@ branch ~args:[ reg' "c" 0; reg' "b" 0; reg' "a" 1 ] label2
     @@ label ~args:[ name' "c" 1; name' "b" 1; name' "a" 2 ] label2
     @@ instruction
-         (bop Add ~dest:(reg' "b" 2) ~src1:(reg' "a" 2) ~src2:(Const 1))
+         (bop Add ~dest:(reg' "b" 2) ~src1:(reg' "a" 2) ~src2:(Const 1L))
     @@ instruction
          (bop Add ~dest:(reg' "c" 2) ~src1:(reg' "c" 1) ~src2:(reg' "b" 2))
     @@ instruction
-         (bop Mul ~dest:(reg' "a" 3) ~src1:(reg' "b" 2) ~src2:(Const 2))
+         (bop Mul ~dest:(reg' "a" 3) ~src1:(reg' "b" 2) ~src2:(Const 2L))
     @@ cbranch
-         ~args:[ reg' "a" 3; Const 10 ]
+         ~args:[ reg' "a" 3; Const 10L ]
          LT ~ifso:(4, "label4") ~ifnot:label3
     @@ label label3 @@ exit
     @@ label (4, "label4")

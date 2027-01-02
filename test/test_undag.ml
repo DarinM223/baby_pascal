@@ -7,8 +7,8 @@ let test_example_1 () =
     let open Normalize.Cfg in
     let reg = reg TInteger64 in
     unfocus
-    @@ instruction (assign ~src:(Const 1) ~dest:(reg "a"))
-    @@ instruction (assign ~src:(Const 2) ~dest:(reg "b"))
+    @@ instruction (assign ~src:(Const 1L) ~dest:(reg "a"))
+    @@ instruction (assign ~src:(Const 2L) ~dest:(reg "b"))
     @@ instruction (bop Add ~dest:(reg "c") ~src1:(reg "a") ~src2:(reg "b"))
     @@ instruction (bop Mul ~dest:(reg "d") ~src1:(reg "c") ~src2:(reg "c"))
     @@ instruction
@@ -27,8 +27,8 @@ let test_example_1 () =
     unfocus
     @@ instruction
          (bop Add ~dest:(reg "c")
-            ~src1:(Instr (assign ~src:(Const 1) ~dest:(reg "a")))
-            ~src2:(Instr (assign ~src:(Const 2) ~dest:(reg "b"))))
+            ~src1:(Instr (assign ~src:(Const 1L) ~dest:(reg "a")))
+            ~src2:(Instr (assign ~src:(Const 2L) ~dest:(reg "b"))))
     @@ instruction (bop Mul ~dest:(reg "d") ~src1:(reg "c") ~src2:(reg "c"))
     @@ instruction
          (call ~dest:(reg "e")
@@ -46,8 +46,8 @@ let test_use_in_jump () =
     let open Normalize.Cfg in
     let reg = reg TInteger64 in
     unfocus
-    @@ instruction (assign ~src:(Const 1) ~dest:(reg "a"))
-    @@ instruction (assign ~src:(Const 2) ~dest:(reg "b"))
+    @@ instruction (assign ~src:(Const 1L) ~dest:(reg "a"))
+    @@ instruction (assign ~src:(Const 2L) ~dest:(reg "b"))
     @@ instruction (bop Add ~dest:(reg "c") ~src1:(reg "a") ~src2:(reg "b"))
     @@ branch ~args:[ reg "c"; reg "a" ] (1, "label1")
     @@ label (1, "label1")
@@ -61,13 +61,13 @@ let test_use_in_jump () =
     let open Undag.Cfg in
     let reg = reg TInteger64 in
     unfocus
-    @@ instruction (assign ~src:(Const 1) ~dest:(reg "a"))
+    @@ instruction (assign ~src:(Const 1L) ~dest:(reg "a"))
     @@ branch
          ~args:
            [
              Instr
                (bop Add ~dest:(reg "c") ~src1:(reg "a")
-                  ~src2:(Instr (assign ~src:(Const 2) ~dest:(reg "b"))));
+                  ~src2:(Instr (assign ~src:(Const 2L) ~dest:(reg "b"))));
              reg "a";
            ]
          (1, "label1")
@@ -84,8 +84,8 @@ let test_example_1_treeify () =
     let open Normalize.Cfg in
     let reg = reg TInteger64 in
     unfocus
-    @@ instruction (assign ~src:(Const 1) ~dest:(reg "a"))
-    @@ instruction (assign ~src:(Const 2) ~dest:(reg "b"))
+    @@ instruction (assign ~src:(Const 1L) ~dest:(reg "a"))
+    @@ instruction (assign ~src:(Const 2L) ~dest:(reg "b"))
     @@ instruction (bop Add ~dest:(reg "c") ~src1:(reg "a") ~src2:(reg "b"))
     @@ instruction (bop Mul ~dest:(reg "d") ~src1:(reg "c") ~src2:(reg "c"))
     @@ instruction
@@ -100,24 +100,24 @@ let test_example_1_treeify () =
     let open Undag.Cfg in
     let reg = reg TInteger64 in
     unfocus
-    @@ instruction (assign ~src:(Const 1) ~dest:(reg "a"))
-    @@ instruction (assign ~src:(Const 2) ~dest:(reg "b"))
+    @@ instruction (assign ~src:(Const 1L) ~dest:(reg "a"))
+    @@ instruction (assign ~src:(Const 2L) ~dest:(reg "b"))
     @@ instruction
          (bop Add ~dest:(reg "c")
-            ~src1:(Instr (assign ~src:(Const 1) ~dest:(reg "a")))
-            ~src2:(Instr (assign ~src:(Const 2) ~dest:(reg "b"))))
+            ~src1:(Instr (assign ~src:(Const 1L) ~dest:(reg "a")))
+            ~src2:(Instr (assign ~src:(Const 2L) ~dest:(reg "b"))))
     @@ instruction
          (bop Mul ~dest:(reg "d")
             ~src1:
               (Instr
                  (bop Add ~dest:(reg "c")
-                    ~src1:(Instr (assign ~src:(Const 1) ~dest:(reg "a")))
-                    ~src2:(Instr (assign ~src:(Const 2) ~dest:(reg "b")))))
+                    ~src1:(Instr (assign ~src:(Const 1L) ~dest:(reg "a")))
+                    ~src2:(Instr (assign ~src:(Const 2L) ~dest:(reg "b")))))
             ~src2:
               (Instr
                  (bop Add ~dest:(reg "c")
-                    ~src1:(Instr (assign ~src:(Const 1) ~dest:(reg "a")))
-                    ~src2:(Instr (assign ~src:(Const 2) ~dest:(reg "b"))))))
+                    ~src1:(Instr (assign ~src:(Const 1L) ~dest:(reg "a")))
+                    ~src2:(Instr (assign ~src:(Const 2L) ~dest:(reg "b"))))))
     @@ instruction
          (call ~dest:(reg "e")
             (Label (TPointer (TFunction ([], Some TInteger64)), (100, "f"), []))
@@ -133,8 +133,8 @@ let test_graph_treeify () =
     let open Normalize.Cfg in
     let reg = reg TInteger64 in
     unfocus
-    @@ instruction (assign ~src:(Const 1) ~dest:(reg "a"))
-    @@ instruction (assign ~src:(Const 2) ~dest:(reg "b"))
+    @@ instruction (assign ~src:(Const 1L) ~dest:(reg "a"))
+    @@ instruction (assign ~src:(Const 2L) ~dest:(reg "b"))
     @@ label (1, "label1")
     @@ instruction (bop Add ~dest:(reg "c") ~src1:(reg "a") ~src2:(reg "b"))
     @@ label (2, "label2")
@@ -151,26 +151,26 @@ let test_graph_treeify () =
     let open Undag.Cfg in
     let reg = reg TInteger64 in
     unfocus
-    @@ instruction (assign ~src:(Const 1) ~dest:(reg "a"))
-    @@ instruction (assign ~src:(Const 2) ~dest:(reg "b"))
+    @@ instruction (assign ~src:(Const 1L) ~dest:(reg "a"))
+    @@ instruction (assign ~src:(Const 2L) ~dest:(reg "b"))
     @@ label (1, "label1")
     @@ instruction
          (bop Add ~dest:(reg "c")
-            ~src1:(Instr (assign ~src:(Const 1) ~dest:(reg "a")))
-            ~src2:(Instr (assign ~src:(Const 2) ~dest:(reg "b"))))
+            ~src1:(Instr (assign ~src:(Const 1L) ~dest:(reg "a")))
+            ~src2:(Instr (assign ~src:(Const 2L) ~dest:(reg "b"))))
     @@ label (2, "label2")
     @@ instruction
          (bop Mul ~dest:(reg "d")
             ~src1:
               (Instr
                  (bop Add ~dest:(reg "c")
-                    ~src1:(Instr (assign ~src:(Const 1) ~dest:(reg "a")))
-                    ~src2:(Instr (assign ~src:(Const 2) ~dest:(reg "b")))))
+                    ~src1:(Instr (assign ~src:(Const 1L) ~dest:(reg "a")))
+                    ~src2:(Instr (assign ~src:(Const 2L) ~dest:(reg "b")))))
             ~src2:
               (Instr
                  (bop Add ~dest:(reg "c")
-                    ~src1:(Instr (assign ~src:(Const 1) ~dest:(reg "a")))
-                    ~src2:(Instr (assign ~src:(Const 2) ~dest:(reg "b"))))))
+                    ~src1:(Instr (assign ~src:(Const 1L) ~dest:(reg "a")))
+                    ~src2:(Instr (assign ~src:(Const 2L) ~dest:(reg "b"))))))
     @@ instruction
          (call ~dest:(reg "e")
             (Label (TPointer (TFunction ([], Some TInteger64)), (100, "f"), []))

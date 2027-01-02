@@ -44,12 +44,12 @@ module Target = struct
   module Operand = struct
     type label = int * string [@@deriving show, eq]
     type 'a t =
-      | Const of int
+      | Const of int64
       | Reg of reg
       | Label of Ast.typ * label * 'a ts
     and 'a ts = 'a t list [@@deriving eq]
     let rec pp pp_instr fmt = function
-      | Const c -> Format.fprintf fmt "$%d" c
+      | Const c -> Format.fprintf fmt "$%Ld" c
       | Reg r -> Format.fprintf fmt "%%%a" pp_reg r
       | Label (_, l, args) ->
         Format.fprintf fmt "%a(%a)" pp_label l
@@ -177,8 +177,8 @@ let normalize (module Fresh : Fresh) (globals : Ast.global_def list)
       Cfg.nodes =
     match snd exp with
     | Ast.Typed.Int i -> k (Target.Const i)
-    | Char c -> k (Target.Const (int_of_char c))
-    | Bool b -> k (Target.Const (if b then 1 else 0))
+    | Char c -> k (Target.Const (Int64.of_int (int_of_char c)))
+    | Bool b -> k (Target.Const (if b then 1L else 0L))
     | Double d ->
       (* emit global float constant, and return label to it *)
       let typ = fst exp in
@@ -209,7 +209,10 @@ let normalize (module Fresh : Fresh) (globals : Ast.global_def list)
              let ptr = Target.Reg (fresh (TPointer elem_typ)) in
              Cfg.instruction
                (Target.GetElementPtr
-                  (ptr, fst exp, array, [ (TInteger64, Target.Const i) ]))
+                  ( ptr,
+                    fst exp,
+                    array,
+                    [ (TInteger64, Target.Const (Int64.of_int i)) ] ))
              @@ Cfg.instruction (Target.Store (ptr, init_expr))
              @@ f zgraph)
           (CCList.range 0 (size - 1))
@@ -254,7 +257,8 @@ let normalize (module Fresh : Fresh) (globals : Ast.global_def list)
       let rest = k tmp2 in
       fun zgraph ->
         Cfg.instruction
-          (Target.bop Ast.Sub ~dest:tmp1 ~src1:index ~src2:(Const min_bound))
+          (Target.bop Ast.Sub ~dest:tmp1 ~src1:index
+             ~src2:(Const (Int64.of_int min_bound)))
         @@ Cfg.instruction
              (Target.GetElementPtr
                 (tmp2, array_typ, array, [ (index_typ, tmp1) ]))
@@ -277,7 +281,10 @@ let normalize (module Fresh : Fresh) (globals : Ast.global_def list)
         fun zgraph ->
           Cfg.instruction
             (Target.GetElementPtr
-               (tmp, TRecord fields, record, [ (TInteger64, Const index) ]))
+               ( tmp,
+                 TRecord fields,
+                 record,
+                 [ (TInteger64, Const (Int64.of_int index)) ] ))
           @@ rest @@ zgraph
       | None ->
         failwith
@@ -315,7 +322,7 @@ let normalize (module Fresh : Fresh) (globals : Ast.global_def list)
       Cfg.cbranch ~args:[ e1; e2 ] cond ~ifso:t ~ifnot:f
     | expr ->
       let* expr = go_expr expr in
-      Cfg.cbranch ~args:[ expr; Const 0 ] EQ ~ifso:f ~ifnot:t
+      Cfg.cbranch ~args:[ expr; Const 0L ] EQ ~ifso:f ~ifnot:t
   and go_call ?(typ = Ast.TVoid) f es k =
     let rec go acc = function
       | e :: es ->
@@ -342,22 +349,26 @@ let normalize (module Fresh : Fresh) (globals : Ast.global_def list)
       let* src = go_expr src in
       List.fold_right
         (fun (i, typ) k ->
+          let i = Int64.of_int i in
           fun zgraph ->
-           let load_ptr = Target.Reg (fresh (TPointer typ)) in
-           let store_ptr = Target.Reg (fresh (TPointer typ)) in
-           let value = Target.Reg (fresh typ) in
-           Cfg.instruction
-             (Target.GetElementPtr
-                (load_ptr, TRecord fields, src, [ (TInteger64, Target.Const i) ]))
-           @@ Cfg.instruction
-                (Target.GetElementPtr
-                   ( store_ptr,
-                     TRecord fields,
-                     dest,
-                     [ (TInteger64, Target.Const i) ] ))
-           @@ Cfg.instruction (Target.Load (value, load_ptr))
-           @@ Cfg.instruction (Target.Store (store_ptr, value))
-           @@ k zgraph)
+            let load_ptr = Target.Reg (fresh (TPointer typ)) in
+            let store_ptr = Target.Reg (fresh (TPointer typ)) in
+            let value = Target.Reg (fresh typ) in
+            Cfg.instruction
+              (Target.GetElementPtr
+                 ( load_ptr,
+                   TRecord fields,
+                   src,
+                   [ (TInteger64, Target.Const i) ] ))
+            @@ Cfg.instruction
+                 (Target.GetElementPtr
+                    ( store_ptr,
+                      TRecord fields,
+                      dest,
+                      [ (TInteger64, Target.Const i) ] ))
+            @@ Cfg.instruction (Target.Load (value, load_ptr))
+            @@ Cfg.instruction (Target.Store (store_ptr, value))
+            @@ k zgraph)
         (List.mapi (fun i (_, typ) -> (i, typ)) fields)
         (fun zgraph -> zgraph)
     | Assign ((_, Deref ptr), value) ->

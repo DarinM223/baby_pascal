@@ -391,8 +391,8 @@ module Target = struct
     | width ->
       invalid_arg @@ Format.asprintf "unsupported integer move width: %d" width
   let float_width instr = function
-    | 4 -> instr ^ "ss"
-    | 8 -> instr ^ "sd"
+    | 4 -> instr ^ "s"
+    | 8 -> instr ^ "d"
     | width ->
       invalid_arg
       @@ Format.asprintf "unsupported floating-point move width: %d" width
@@ -576,8 +576,9 @@ module Printer = struct
   let pp_first fmt = function
     | Entry -> ()
     | Label (l, info) ->
+      let pp_reg fmt reg = Target.pp_operand fmt (Reg reg) in
       Format.fprintf fmt "%a(local=%b)(%a):" pp_label l info.local
-        (Format.pp_print_list ~pp_sep:Utils.pp_sep Target.pp_reg)
+        (Format.pp_print_list ~pp_sep:Utils.pp_sep pp_reg)
         info.args
   let pp_middle fmt (Instruction instr) =
     Format.fprintf fmt "%a" Target.pp_instr instr

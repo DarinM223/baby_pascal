@@ -78,8 +78,8 @@ let rec widen_expression widened_typ (exp : Typed.expr) =
     (widened_typ, snd exp)
 
 let typ_of_integer i =
-  if i <= 32767 && i >= -32768 then TInteger16
-  else if i <= Int32.to_int Int32.max_int && i >= Int32.to_int Int32.min_int
+  if i <= 32767L && i >= -32768L then TInteger16
+  else if i <= Int64.of_int32 Int32.max_int && i >= Int64.of_int32 Int32.min_int
   then TInteger32
   else TInteger64
 
@@ -124,14 +124,40 @@ let rec check_expr ?(inside_selector = false) genv venv fenv = function
   | Array (init_expr, size) ->
     let init_expr = check_expr genv venv fenv init_expr in
     (TArray (fst init_expr, 0, size), Array (init_expr, size))
-  | Uop (uop, e) ->
+  | Uop (Neg, e) ->
+    begin match fst (check_expr genv venv fenv e) with
+    | TSingle | TDouble -> check_expr genv venv fenv (Bop (Sub, Double 0.0, e))
+    | TInteger64 | TInteger32 | TInteger16 ->
+      check_expr genv venv fenv (Bop (Sub, Int 0L, e))
+    | typ ->
+      failwith @@ Format.asprintf "Invalid type for negation: %a" pp_typ typ
+    end
+  | Uop (Not, e) ->
     let ((typ, _) as e) = check_expr genv venv fenv e in
-    (typ, Uop (uop, e))
+    (typ, Uop (Not, e))
   | Bop (bop, l, r) ->
     let ((l_typ, _) as l_expr) = check_expr genv venv fenv l in
     let ((r_typ, _) as r_expr) = check_expr genv venv fenv r in
     begin match bop with
-    | Add | Sub | Mul | Div ->
+    | Shl | SShr | UShr ->
+      begin match widen_integer_types (l_typ, r_typ) with
+      | Some typ' -> widen_expression typ' (typ', Bop (bop, l_expr, r_expr))
+      | None ->
+        begin match l_typ with
+        | TInteger64 | TInteger32 | TInteger16 | TPointer _ ->
+          if r_typ <> l_typ then
+            failwith
+              (Format.asprintf
+                 "Right expression is different, expected %a got %a" pp_typ
+                 l_typ pp_typ r_typ)
+          else (l_typ, Bop (bop, l_expr, r_expr))
+        | _ ->
+          failwith
+            (Format.asprintf "Left expression is different, expected %a got %a"
+               pp_typ TInteger64 pp_typ l_typ)
+        end
+      end
+    | Add | Sub | Mul | Div | Mod ->
       begin match
         (widen_integer_types (l_typ, r_typ), widen_float_types (l_typ, r_typ))
       with
@@ -228,6 +254,7 @@ let rec check_expr ?(inside_selector = false) genv venv fenv = function
     begin match (expr, index) with
     | ( (TArray (array_typ, min_bound, max_bound), _),
         ((TInteger64 | TInteger32 | TInteger16), Int i) ) ->
+      let i = Int64.to_int i in
       if i >= min_bound && i < max_bound then (array_typ, result)
       else failwith (Format.sprintf "array index out of bounds: %d" i)
     | (TArray (array_typ, _, _), _), ((TInteger64 | TInteger32 | TInteger16), _)
@@ -264,7 +291,7 @@ let rec check_expr ?(inside_selector = false) genv venv fenv = function
     end
   | Addrof ((String _ | Array _) as expr) ->
     check_expr ~inside_selector genv venv fenv
-      (Addrof (ArrayIndex (expr, Int 0)))
+      (Addrof (ArrayIndex (expr, Int 0L)))
   | Addrof ((ArrayIndex _ | RecordField _) as expr) ->
     let typ, expr = check_expr ~inside_selector:true genv venv fenv expr in
     (TPointer typ, expr)
@@ -273,9 +300,9 @@ let rec check_expr ?(inside_selector = false) genv venv fenv = function
     let var = check_expr genv venv fenv var in
     begin match fst var with
     | TArray (typ, _min_bound, _max_bound) ->
-      (TPointer typ, ArrayIndex (var, (TInteger64, Typed.Int 0)))
+      (TPointer typ, ArrayIndex (var, (TInteger64, Typed.Int 0L)))
     | TRecord _ as typ ->
-      (TPointer typ, ArrayIndex (var, (TInteger64, Typed.Int 0)))
+      (TPointer typ, ArrayIndex (var, (TInteger64, Typed.Int 0L)))
     | typ -> (TPointer typ, Addrof var)
     end
   | Addrof expr ->

@@ -5,13 +5,13 @@ module Target = struct
   module Operand = struct
     type label = Normalize.Target.label [@@deriving show, eq]
     type 'a t =
-      | Const of int
+      | Const of int64
       | Instr of 'a
       | Reg of reg
       | Label of Ast.typ * label * 'a t list
     [@@deriving eq]
     let rec pp pp_instr fmt = function
-      | Const c -> Format.fprintf fmt "$%d" c
+      | Const c -> Format.fprintf fmt "$%Ld" c
       | Instr i -> Format.fprintf fmt "(%a)" pp_instr i
       | Reg r -> Format.fprintf fmt "%%%a" pp_reg r
       | Label (_, l, args) ->
@@ -145,10 +145,10 @@ let rec lower_getelementptr (module F : Normalize.Fresh) = function
     let new_tmp () = Target.Reg (F.fresh Ast.TInteger64) in
     let rec go offset tmp = function
       | Ast.TPointer typ, (_, Target.Const idx) :: idxs ->
-        go (offset + (idx * Ast.sizeof typ)) tmp (typ, idxs)
+        go (offset + (Int64.to_int idx * Ast.sizeof typ)) tmp (typ, idxs)
       | Ast.TArray (typ, min_bound, max_bound), (_, Target.Const idx) :: idxs
-        when idx >= 0 && idx < max_bound - min_bound ->
-        go (offset + (idx * Ast.sizeof typ)) tmp (typ, idxs)
+        when idx >= 0L && Int64.to_int idx < max_bound - min_bound ->
+        go (offset + (Int64.to_int idx * Ast.sizeof typ)) tmp (typ, idxs)
       | (Ast.TPointer typ | Ast.TArray (typ, _, _)), (_, idx) :: idxs ->
         let sizeof = Ast.sizeof typ in
         (* offset += idx * sizeof(typ) *)
@@ -157,7 +157,7 @@ let rec lower_getelementptr (module F : Normalize.Fresh) = function
           else
             Target.Instr
               (Target.bop Ast.Mul ~dest:(new_tmp ()) ~src1:idx
-                 ~src2:(Const sizeof))
+                 ~src2:(Const (Int64.of_int sizeof)))
         in
         let tmp =
           Target.Instr
@@ -165,14 +165,15 @@ let rec lower_getelementptr (module F : Normalize.Fresh) = function
         in
         go offset tmp (typ, idxs)
       | Ast.TRecord fields, (_, Target.Const idx) :: idxs ->
-        let field, typ = List.nth fields idx in
+        let field, typ = List.nth fields (Int64.to_int idx) in
         let offset' = Option.get (Ast.offsetof field fields) in
         go (offset + offset') tmp (typ, idxs)
       | _, [] ->
         begin match (offset, tmp) with
         | 0, Target.Instr instr -> Target.map_defs (fun _ -> dest) instr
         | 0, src -> Target.assign ~dest ~src
-        | _ -> Target.bop Ast.Add ~dest ~src1:tmp ~src2:(Const offset)
+        | _ ->
+          Target.bop Ast.Add ~dest ~src1:tmp ~src2:(Const (Int64.of_int offset))
         end
       | typ, _ ->
         failwith

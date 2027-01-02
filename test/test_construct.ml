@@ -13,11 +13,11 @@ let test_figure_19_2 () =
     @@ branch (1, "label1")
     @@ label (1, "label1")
     @@ instruction (assign ~src:(reg "x") ~dest:(reg "b"))
-    @@ instruction (assign ~src:(Const 0) ~dest:(reg "a"))
+    @@ instruction (assign ~src:(Const 0L) ~dest:(reg "a"))
     @@ branch (2, "label2")
     @@ label (2, "label2")
     @@ cbranch ~ifnot_args:[ tombstone ]
-         ~args:[ reg "b"; Const 4 ]
+         ~args:[ reg "b"; Const 4L ]
          LT ~ifso:(3, "label3") ~ifnot:(4, "label4")
     @@ label (3, "label3")
     @@ instruction (assign ~src:(reg "b") ~dest:(reg "a"))
@@ -41,12 +41,12 @@ let test_figure_19_2 () =
     @@ branch (1, "label1")
     @@ label (1, "label1")
     @@ instruction (assign ~src:(reg' "x" 0) ~dest:(reg' "b" 1))
-    @@ instruction (assign ~src:(Const 0) ~dest:(reg' "a" 1))
+    @@ instruction (assign ~src:(Const 0L) ~dest:(reg' "a" 1))
     @@ branch (2, "label2")
     @@ label (2, "label2")
     @@ cbranch
          ~ifnot_args:[ reg' "a" 1 ]
-         ~args:[ reg' "b" 1; Const 4 ]
+         ~args:[ reg' "b" 1; Const 4L ]
          LT ~ifso:(3, "label3") ~ifnot:(4, "label4")
     @@ label (3, "label3")
     @@ instruction (assign ~src:(reg' "b" 1) ~dest:(reg' "a" 2))
@@ -69,14 +69,14 @@ let test_figure_19_3 () =
     unfocus
     @@ branch (1, "label1")
     @@ label (1, "label1")
-    @@ instruction (assign ~src:(Const 0) ~dest:(reg "a"))
+    @@ instruction (assign ~src:(Const 0L) ~dest:(reg "a"))
     @@ branch (2, "label2")
     @@ label (2, "label2")
-    @@ instruction (bop Add ~dest:(reg "b") ~src1:(reg "a") ~src2:(Const 1))
+    @@ instruction (bop Add ~dest:(reg "b") ~src1:(reg "a") ~src2:(Const 1L))
     @@ instruction (bop Add ~dest:(reg "c") ~src1:(reg "c") ~src2:(reg "b"))
-    @@ instruction (bop Mul ~dest:(reg "a") ~src1:(reg "b") ~src2:(Const 2))
+    @@ instruction (bop Mul ~dest:(reg "a") ~src1:(reg "b") ~src2:(Const 2L))
     @@ cbranch
-         ~args:[ reg "a"; Const 10 ]
+         ~args:[ reg "a"; Const 10L ]
          LT ~ifso:(2, "label2") ~ifnot:(3, "label3")
     @@ label (3, "label3")
     @@ exit @@ focus_entry empty
@@ -93,18 +93,18 @@ let test_figure_19_3 () =
     unfocus
     @@ branch (1, "label1")
     @@ label (1, "label1")
-    @@ instruction (assign ~src:(Const 0) ~dest:(reg' "a" 1))
+    @@ instruction (assign ~src:(Const 0L) ~dest:(reg' "a" 1))
     @@ branch ~args:[ reg' "a" 1; reg' "b" 0; reg' "c" 0 ] (2, "label2")
     @@ label ~args:[ name' "a" 2; name' "b" 1; name' "c" 1 ] (2, "label2")
     @@ instruction
-         (bop Add ~dest:(reg' "b" 2) ~src1:(reg' "a" 2) ~src2:(Const 1))
+         (bop Add ~dest:(reg' "b" 2) ~src1:(reg' "a" 2) ~src2:(Const 1L))
     @@ instruction
          (bop Add ~dest:(reg' "c" 2) ~src1:(reg' "c" 1) ~src2:(reg' "b" 2))
     @@ instruction
-         (bop Mul ~dest:(reg' "a" 3) ~src1:(reg' "b" 2) ~src2:(Const 2))
+         (bop Mul ~dest:(reg' "a" 3) ~src1:(reg' "b" 2) ~src2:(Const 2L))
     @@ cbranch
          ~ifso_args:[ reg' "a" 3; reg' "b" 2; reg' "c" 2 ]
-         ~args:[ reg' "a" 3; Const 10 ]
+         ~args:[ reg' "a" 3; Const 10L ]
          LT ~ifso:(2, "label2") ~ifnot:(3, "label3")
     @@ label (3, "label3")
     @@ exit @@ focus_entry empty
@@ -119,22 +119,22 @@ let test_figure_19_4 () =
         Declare ("i", TInteger64);
         Declare ("j", TInteger64);
         Declare ("k", TInteger64);
-        Assign (Var "i", Int 1);
-        Assign (Var "j", Int 1);
-        Assign (Var "k", Int 0);
+        Assign (Var "i", Int 1L);
+        Assign (Var "j", Int 1L);
+        Assign (Var "k", Int 0L);
         While
-          ( Bop (Lt, Var "k", Int 100),
+          ( Bop (Lt, Var "k", Int 100L),
             If
-              ( Bop (Lt, Var "j", Int 20),
+              ( Bop (Lt, Var "j", Int 20L),
                 Group
                   [
                     Assign (Var "j", Var "i");
-                    Assign (Var "k", Bop (Add, Var "k", Int 1));
+                    Assign (Var "k", Bop (Add, Var "k", Int 1L));
                   ],
                 Group
                   [
                     Assign (Var "j", Var "k");
-                    Assign (Var "k", Bop (Add, Var "k", Int 2));
+                    Assign (Var "k", Bop (Add, Var "k", Int 2L));
                   ] ) );
         Declare ("result", TInteger64);
         Assign (Var "result", Var "j");
@@ -154,17 +154,17 @@ let test_figure_19_4 () =
     let open Normalize.Target in
     let open Normalize.Cfg in
     unfocus
-    @@ instruction (assign ~src:(Const 1) ~dest:(reg' "i" 1))
-    @@ instruction (assign ~src:(Const 1) ~dest:(reg' "j" 1))
-    @@ instruction (assign ~src:(Const 0) ~dest:(reg' "k" 1))
+    @@ instruction (assign ~src:(Const 1L) ~dest:(reg' "i" 1))
+    @@ instruction (assign ~src:(Const 1L) ~dest:(reg' "j" 1))
+    @@ instruction (assign ~src:(Const 0L) ~dest:(reg' "k" 1))
     @@ branch ~args:[ reg' "j" 1; reg' "k" 1 ] (1, "label1")
     @@ label ~args:[ name' "j" 2; name' "k" 2 ] (1, "label1")
     @@ cbranch
-         ~args:[ reg' "k" 2; Const 100 ]
+         ~args:[ reg' "k" 2; Const 100L ]
          LT ~ifso:(2, "label2") ~ifnot:(3, "label3")
     @@ label (2, "label2")
     @@ cbranch
-         ~args:[ reg' "j" 2; Const 20 ]
+         ~args:[ reg' "j" 2; Const 20L ]
          LT ~ifso:(4, "label4") ~ifnot:(5, "label5")
     @@ label (3, "label3")
     @@ instruction (assign ~src:(reg' "j" 2) ~dest:(reg' "result" 1))
@@ -172,13 +172,13 @@ let test_figure_19_4 () =
     @@ label (4, "label4")
     @@ instruction (assign ~src:(reg' "i" 1) ~dest:(reg' "j" 3))
     @@ instruction
-         (bop Add ~dest:(reg' "tmp0" 1) ~src1:(reg' "k" 2) ~src2:(Const 1))
+         (bop Add ~dest:(reg' "tmp0" 1) ~src1:(reg' "k" 2) ~src2:(Const 1L))
     @@ instruction (assign ~src:(reg' "tmp0" 1) ~dest:(reg' "k" 3))
     @@ branch ~args:[ reg' "j" 3; reg' "k" 3 ] (1, "label1")
     @@ label (5, "label5")
     @@ instruction (assign ~src:(reg' "k" 2) ~dest:(reg' "j" 4))
     @@ instruction
-         (bop Add ~dest:(reg' "tmp1" 1) ~src1:(reg' "k" 2) ~src2:(Const 2))
+         (bop Add ~dest:(reg' "tmp1" 1) ~src1:(reg' "k" 2) ~src2:(Const 2L))
     @@ instruction (assign ~src:(reg' "tmp1" 1) ~dest:(reg' "k" 4))
     @@ branch ~args:[ reg' "j" 4; reg' "k" 4 ] (1, "label1")
     @@ focus_entry empty
@@ -192,12 +192,12 @@ let test_pruned () =
       [
         Declare ("i", TInteger64);
         If
-          ( Bop (Lt, Var "i", Int 2),
-            Assign (Var "y", Int 1),
+          ( Bop (Lt, Var "i", Int 2L),
+            Assign (Var "y", Int 1L),
             Assign (Var "y", Var "x") );
         If
-          ( Bop (Lt, Var "i", Int 2),
-            Assign (Var "z", Int 1),
+          ( Bop (Lt, Var "i", Int 2L),
+            Assign (Var "z", Int 1L),
             Assign (Var "z", Var "x") );
         Declare ("result", TInteger64);
         Assign (Var "result", Var "z");
@@ -225,20 +225,20 @@ let test_pruned () =
     let open Normalize.Cfg in
     unfocus
     @@ cbranch
-         ~args:[ reg' "i" 0; Const 2 ]
+         ~args:[ reg' "i" 0; Const 2L ]
          LT ~ifso:(1, "label1") ~ifnot:(2, "label2")
     @@ label (1, "label1")
-    @@ instruction (assign ~src:(Const 1) ~dest:(reg' "y" 1))
+    @@ instruction (assign ~src:(Const 1L) ~dest:(reg' "y" 1))
     @@ branch (3, "label3")
     @@ label (2, "label2")
     @@ instruction (assign ~src:(reg' "x" 0) ~dest:(reg' "y" 2))
     @@ branch (3, "label3")
     @@ label (3, "label3")
     @@ cbranch
-         ~args:[ reg' "i" 0; Const 2 ]
+         ~args:[ reg' "i" 0; Const 2L ]
          LT ~ifso:(4, "label4") ~ifnot:(5, "label5")
     @@ label (4, "label4")
-    @@ instruction (assign ~src:(Const 1) ~dest:(reg' "z" 1))
+    @@ instruction (assign ~src:(Const 1L) ~dest:(reg' "z" 1))
     @@ branch ~args:[ reg' "z" 1 ] (6, "label6")
     @@ label (5, "label5")
     @@ instruction (assign ~src:(reg' "x" 0) ~dest:(reg' "z" 2))
